@@ -1,0 +1,16 @@
+Lis intégralement le fichier CLAUDE.md à la racine du projet MAIA et considère-le comme le document de référence principal.
+
+Pour cette première intervention :
+
+1. Inspecte le dépôt en lecture seule.
+2. Analyse l'architecture et les fichiers déjà présents.
+3. Vérifie l'environnement Python et les contraintes matérielles.
+4. Identifie les éléments déjà implémentés et ceux qui restent à construire.
+5. Vérifie la cohérence entre le dépôt réel et les exigences de CLAUDE.md.
+6. Signale les contradictions, les décisions non résolues et les éventuels risques architecturaux.
+
+Présente ensuite un rapport structuré sur l'état actuel du projet et propose un plan de progression réaliste.
+
+IMPORTANT : ne crée, ne modifie et ne supprime aucun fichier. N'installe aucune dépendance. Ne commence aucune implémentation.
+
+Cette session est exclusivement consacrée à l'inspection, à l'analyse et à la planification. Attends mon autorisation avant toute modification.
