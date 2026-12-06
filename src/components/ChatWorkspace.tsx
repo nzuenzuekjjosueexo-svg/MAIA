@@ -3,18 +3,25 @@ import {
   AlertTriangle,
   ArrowRight,
   ArrowUp,
+  Calendar,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Code2,
+  Cpu,
+  DoorOpen,
+  ExternalLink,
   FolderOpen,
   FolderPlus,
+  Globe,
   Loader2,
   XCircle,
 } from 'lucide-react';
 import {
   ChatMessage,
   PendingConfirmation,
+  TobiraTargetId,
   VirtualFile,
 } from '../types/maia';
 import { formatBytes, formatIsoDate } from '../core/kajiEngine';
@@ -29,28 +36,39 @@ interface ChatWorkspaceProps {
   onCancelAction: (confirmation: PendingConfirmation) => void;
   onOpenFileInSettings: (file: VirtualFile) => void;
   onPickLocalFolder: () => void;
+  onLaunchTobiraTarget: (target: TobiraTargetId) => void;
 }
 
 const SUGGESTIONS = [
   {
-    title: 'Analyser et résumer mes documents',
+    title: 'Analyser et résumer mes documents (Kura)',
     detail: 'Ex. « Résume les notes d’architecture et la facture matériel »',
     prompt: 'Résume ce que contiennent les notes d’architecture et la facture matériel',
   },
   {
-    title: 'Recherche sémantique (fautes & synonymes)',
-    detail: 'Ex. « Trouver les documents ou fature »',
-    prompt: 'Trouver les documents ou fature',
+    title: 'Audit sécurité & intégrité (Kagami)',
+    detail: 'Kaji coordonne Kura puis Kagami sur vos dossiers et journaux',
+    prompt: 'Fais un audit complet de sécurité et du journal avec Kagami',
   },
   {
-    title: 'Simuler l’organisation par type',
-    detail: 'Préparer un plan de rangement réversible avant confirmation',
-    prompt: 'Organiser les fichiers par type',
+    title: 'Analyser le code sans exécution (Tsumugi)',
+    detail: 'Inspecter les scripts Python/TS dans vos dossiers via Kura → Tsumugi',
+    prompt: 'Demande à Tsumugi d’analyser le code dans mes dossiers autorisés',
   },
   {
-    title: 'Détecter les doublons',
-    detail: 'Laisser Kura comparer les empreintes sans rien supprimer',
-    prompt: 'Détecter les doublons',
+    title: 'Recherche Web contrôlée avec sources (Ami)',
+    detail: 'Chercher une information en ligne sans exposer vos fichiers locaux',
+    prompt: 'Recherche sur le Web les nouveautés officielles de Python 3.13 avec Ami',
+  },
+  {
+    title: 'Consulter mon agenda & rappels (Koyomi)',
+    detail: 'Voir ou planifier un rappel localement avec confirmation de suppression',
+    prompt: 'Affiche mon agenda et mes prochains rappels avec Koyomi',
+  },
+  {
+    title: 'État système & métriques en lecture seule (Kodo)',
+    detail: 'Relever CPU, RAM disponible et disponibilité sans commande shell',
+    prompt: 'Demande à Kodo les métriques système CPU et mémoire',
   },
 ];
 
@@ -64,6 +82,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   onCancelAction,
   onOpenFileInSettings,
   onPickLocalFolder,
+  onLaunchTobiraTarget,
 }) => {
   const [draft, setDraft] = useState('');
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
@@ -224,7 +243,19 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                                   <ChevronRight className="w-3.5 h-3.5" />
                                 )}
                                 <span>
-                                  Échange Kaji ↔ Kura · {exec.intent}
+                                  {exec.auditReport
+                                    ? `Échange Kaji ↔ Kura ↔ Kagami · ${exec.intent}`
+                                    : exec.codeReport
+                                      ? `Échange Kaji ↔ Kura ↔ Tsumugi · ${exec.intent}`
+                                      : exec.webSources
+                                        ? `Échange Kaji ↔ Ami · ${exec.intent}`
+                                        : exec.calendarEvents
+                                          ? `Échange Kaji ↔ Koyomi · ${exec.intent}`
+                                          : exec.systemMetrics
+                                            ? `Échange Kaji ↔ Kodo · ${exec.intent}`
+                                            : exec.tobiraTarget
+                                              ? `Échange Kaji ↔ Tobira · ${exec.intent}`
+                                              : `Échange Kaji ↔ Kura · ${exec.intent}`}
                                 </span>
                               </button>
 
@@ -257,6 +288,266 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                             <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
                               {exec.brainNotice} (Exécution assurée via le moteur à règles Phase 3).
                             </p>
+                          )}
+
+                          {exec?.auditReport && (
+                            <div className="bg-[#f8fafc] border border-slate-200 rounded-xl overflow-hidden">
+                              <div className="px-4 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-white">
+                                <span className="text-xs font-semibold text-slate-900">
+                                  Rapport Kagami (鏡) · {exec.auditReport.scoreLabel}
+                                </span>
+                                <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+                                  {exec.auditReport.checkedFilesCount} fichier(s) · {exec.auditReport.checkedLogsCount} entrée(s)
+                                </span>
+                              </div>
+                              <div className="divide-y divide-slate-200/70">
+                                {exec.auditReport.findings.map((finding, idx) => (
+                                  <div
+                                    key={`${finding.category}-${idx}`}
+                                    className="px-4 py-2.5 flex items-start justify-between gap-3 text-xs"
+                                  >
+                                    <div className="space-y-0.5 min-w-0">
+                                      <div className="font-semibold text-slate-900">
+                                        {finding.title}
+                                      </div>
+                                      <div className="text-slate-600 leading-relaxed">
+                                        {finding.detail}
+                                      </div>
+                                    </div>
+                                    <span
+                                      className={`font-mono text-[11px] font-semibold shrink-0 ${
+                                        finding.severity === 'critique'
+                                          ? 'text-red-700'
+                                          : finding.severity === 'attention'
+                                            ? 'text-amber-700'
+                                            : 'text-emerald-700'
+                                      }`}
+                                    >
+                                      {finding.category}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {exec?.codeReport && (
+                            <div className="bg-[#f8fafc] border border-slate-200 rounded-xl overflow-hidden">
+                              <div className="px-4 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-white">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                                  <Code2 className="w-3.5 h-3.5 text-slate-700" />
+                                  <span>Analyse statique Tsumugi (紡)</span>
+                                </span>
+                                <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+                                  {exec.codeReport.filesCount} fichier(s) · {exec.codeReport.totalLines} ligne(s) · {exec.codeReport.totalSymbols} symbole(s)
+                                </span>
+                              </div>
+
+                              {exec.codeReport.files.length > 0 && (
+                                <div className="divide-y divide-slate-200/70">
+                                  {exec.codeReport.files.map((item) => (
+                                    <div
+                                      key={item.fileId}
+                                      className="px-4 py-2.5 flex items-start justify-between gap-3 text-xs"
+                                    >
+                                      <div className="space-y-0.5 min-w-0">
+                                        <div className="font-semibold text-slate-900 truncate">
+                                          {item.name}
+                                          {item.quarantined && (
+                                            <span className="ml-2 font-mono text-[11px] font-normal text-amber-700">
+                                              [Quarantaine]
+                                            </span>
+                                          )}
+                                        </div>
+                                        <div className="font-mono text-[11px] text-slate-500 truncate">
+                                          {item.folder}
+                                          {item.symbols.length > 0 && ` · Symboles : ${item.symbols.join(', ')}`}
+                                        </div>
+                                      </div>
+                                      <span className="font-mono text-[11px] text-slate-600 tabular-nums shrink-0">
+                                        {item.lines} lig. · {item.alertsCount} alerte(s)
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+
+                              {exec.codeReport.alerts.length > 0 && (
+                                <div className="border-t border-slate-200 bg-white divide-y divide-slate-100">
+                                  {exec.codeReport.alerts.map((al, idx) => (
+                                    <div
+                                      key={`${al.file}-${al.line}-${idx}`}
+                                      className="px-4 py-2 flex items-start justify-between gap-3 text-xs"
+                                    >
+                                      <div className="text-slate-700 min-w-0">
+                                        <span className="font-mono font-semibold text-slate-900">
+                                          {al.file}:L{al.line}
+                                        </span>{' '}
+                                        — {al.message}
+                                      </div>
+                                      <span
+                                        className={`font-mono text-[11px] font-semibold uppercase shrink-0 ${
+                                          al.severity === 'critique'
+                                            ? 'text-red-700'
+                                            : al.severity === 'attention'
+                                              ? 'text-amber-700'
+                                              : 'text-slate-500'
+                                        }`}
+                                      >
+                                        {al.severity}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {exec?.webSources && (
+                            <div className="bg-[#f8fafc] border border-slate-200 rounded-xl overflow-hidden">
+                              <div className="px-4 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-white">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                                  <Globe className="w-3.5 h-3.5 text-blue-600" />
+                                  <span>Sources Web vérifiées · Agent Ami (網)</span>
+                                </span>
+                                <span className="text-[11px] text-slate-500">
+                                  Aucun fichier local partagé
+                                </span>
+                              </div>
+                              {exec.webSources.length > 0 ? (
+                                <div className="divide-y divide-slate-200/70">
+                                  {exec.webSources.map((src) => (
+                                    <a
+                                      key={src.url}
+                                      href={src.url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs hover:bg-white transition-colors group"
+                                    >
+                                      <div className="min-w-0">
+                                        <div className="font-medium text-slate-900 group-hover:text-blue-700 truncate">
+                                          {src.title}
+                                        </div>
+                                        <div className="font-mono text-[11px] text-slate-500 truncate">
+                                          {src.url}
+                                        </div>
+                                      </div>
+                                      <ExternalLink className="w-3.5 h-3.5 text-slate-400 group-hover:text-blue-700 shrink-0" />
+                                    </a>
+                                  ))}
+                                </div>
+                              ) : (
+                                <div className="px-4 py-2.5 text-xs text-slate-600">
+                                  Réponse obtenue via ancrage Web sans lien externe additionnel fourni.
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {exec?.calendarEvents && (
+                            <div className="bg-[#f8fafc] border border-slate-200 rounded-xl overflow-hidden">
+                              <div className="px-4 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-white">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                                  <Calendar className="w-3.5 h-3.5 text-blue-600" />
+                                  <span>Agenda local · Agent Koyomi (暦)</span>
+                                </span>
+                                <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+                                  {exec.calendarEvents.length} événement(s)
+                                </span>
+                              </div>
+                              {exec.calendarEvents.length > 0 ? (
+                                <div className="divide-y divide-slate-200/70">
+                                  {exec.calendarEvents.map((evt) => (
+                                    <div
+                                      key={evt.id}
+                                      className="px-4 py-2.5 flex items-start justify-between gap-3 text-xs"
+                                    >
+                                      <div className="space-y-0.5 min-w-0">
+                                        <div className="font-semibold text-slate-900">
+                                          {evt.title}
+                                        </div>
+                                        {evt.note && (
+                                          <div className="text-slate-600">{evt.note}</div>
+                                        )}
+                                      </div>
+                                      <div className="text-right font-mono text-[11px] text-slate-600 tabular-nums shrink-0">
+                                        <div>
+                                          {evt.dateIso} · {evt.time}
+                                        </div>
+                                        <div className="text-slate-400">{evt.category}</div>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <div className="px-4 py-2.5 text-xs text-slate-600">
+                                  Aucun événement planifié dans votre agenda local.
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {exec?.systemMetrics && (
+                            <div className="bg-[#f8fafc] border border-slate-200 rounded-xl overflow-hidden">
+                              <div className="px-4 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-white">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                                  <Cpu className="w-3.5 h-3.5 text-slate-700" />
+                                  <span>Métriques système · Agent Kodo (鼓)</span>
+                                </span>
+                                <span className="text-[11px] font-mono text-slate-500">
+                                  Lecture seule
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 text-xs">
+                                <div className="p-3 space-y-0.5">
+                                  <div className="text-[11px] text-slate-500">Système</div>
+                                  <div className="font-mono font-semibold text-slate-900">
+                                    {exec.systemMetrics.osPlatform} ({exec.systemMetrics.arch})
+                                  </div>
+                                </div>
+                                <div className="p-3 space-y-0.5">
+                                  <div className="text-[11px] text-slate-500">Processeur</div>
+                                  <div className="font-mono font-semibold text-slate-900 tabular-nums">
+                                    {exec.systemMetrics.cpuCount} cœurs · charge {exec.systemMetrics.loadAvg1m}
+                                  </div>
+                                </div>
+                                <div className="p-3 space-y-0.5">
+                                  <div className="text-[11px] text-slate-500">Mémoire libre</div>
+                                  <div className="font-mono font-semibold text-slate-900 tabular-nums">
+                                    {formatBytes(exec.systemMetrics.freeMemBytes)} / {formatBytes(exec.systemMetrics.totalMemBytes)}
+                                  </div>
+                                </div>
+                                <div className="p-3 space-y-0.5">
+                                  <div className="text-[11px] text-slate-500">Runtime &amp; uptime</div>
+                                  <div className="font-mono font-semibold text-slate-900 tabular-nums">
+                                    Node {exec.systemMetrics.nodeVersion} · {Math.floor(exec.systemMetrics.uptimeSeconds / 60)} min
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+
+                          {exec?.tobiraTarget && (
+                            <div className="bg-[#f8fafc] border border-slate-200 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+                              <div className="flex items-start gap-2.5 min-w-0">
+                                <DoorOpen className="w-4 h-4 text-slate-700 shrink-0 mt-0.5" />
+                                <div className="text-xs space-y-0.5 min-w-0">
+                                  <div className="font-semibold text-slate-900">
+                                    Cible autorisée · {exec.tobiraTarget.label}
+                                  </div>
+                                  <div className="text-slate-600">
+                                    {exec.tobiraTarget.description}
+                                  </div>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => onLaunchTobiraTarget(exec.tobiraTarget!.target)}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-full transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                              >
+                                <span>Ouvrir {exec.tobiraTarget.label}</span>
+                              </button>
+                            </div>
                           )}
 
                           {exec?.offerFolderPicker && (
@@ -474,7 +765,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
             </button>
           </div>
           <p className="text-center text-[11px] text-slate-500">
-            Kaji (cerveau Phase 4/5 + garde-fou à règles Phase 3) coordonne Kura dans vos dossiers autorisés
+            Kaji (Phase 4/5 + garde-fou Phase 3) coordonne Kura, Kagami, Tsumugi, Ami, Koyomi, Kodo &amp; Tobira
           </p>
         </form>
       </div>

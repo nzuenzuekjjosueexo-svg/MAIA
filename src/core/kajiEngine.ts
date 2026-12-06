@@ -1,6 +1,7 @@
 import {
   AgentContract,
   AuditEntry,
+  CalendarEvent,
   DuplicateGroup,
   KajiBrainPlan,
   KajiExecutionResult,
@@ -8,9 +9,14 @@ import {
   RouteTraceStep,
   SecurityPolicy,
   SkillContract,
+  TobiraTargetId,
   VirtualFile,
 } from '../types/maia';
 import { normalizeText, runAdvancedSearch } from './advancedSearch';
+import { runKagamiAudit } from './kagamiAgent';
+import { parseFrenchCalendarInput, runKoyomiAction } from './koyomiAgent';
+import { resolveTobiraTargetFromText, runTobiraWhitelistCheck } from './tobiraAgent';
+import { runTsumugiAnalysis } from './tsumugiAgent';
 
 interface RunKajiInput {
   query: string;
@@ -18,11 +24,14 @@ interface RunKajiInput {
   agents: AgentContract[];
   skills: SkillContract[];
   policy: SecurityPolicy;
+  auditLog?: AuditEntry[];
+  events?: CalendarEvent[];
 }
 
 interface RunKajiOutput {
   result: KajiExecutionResult;
   newAuditEntries: AuditEntry[];
+  updatedEvents?: CalendarEvent[];
 }
 
 function nowIso(): string {
@@ -169,6 +178,31 @@ export function buildProgressSteps(query: string): string[] {
   ];
 }
 
+export function isExplicitWebSearchQuery(query: string): boolean {
+  const n = normalizeText(query).trim();
+  return (
+    n.includes('sur le web') ||
+    n.includes('sur internet') ||
+    n.includes('recherche web') ||
+    n.includes('rechercher sur le web') ||
+    n.includes('chercher sur le web') ||
+    n.includes('en ligne') ||
+    /\bami\b/.test(n)
+  );
+}
+
+export function isExplicitSystemMetricsQuery(query: string): boolean {
+  const n = normalizeText(query).trim();
+  return (
+    /\bkodo\b/.test(n) ||
+    n.includes('metrique') ||
+    n.includes('etat systeme') ||
+    n.includes('ressources systeme') ||
+    /\bcpu\b/.test(n) ||
+    /\bram\b/.test(n)
+  );
+}
+
 export function computeDuplicateGroups(files: VirtualFile[]): DuplicateGroup[] {
   const map = new Map<string, VirtualFile[]>();
   for (const file of files) {
@@ -192,6 +226,8 @@ export function runKajiRequest({
   agents,
   skills,
   policy,
+  auditLog = [],
+  events = [],
 }: RunKajiInput): RunKajiOutput {
   const normalized = normalizeText(query).trim();
   const timestamp = nowIso();
@@ -246,6 +282,290 @@ export function runKajiRequest({
         offerFolderPicker: true,
       },
       newAuditEntries: [],
+    };
+  }
+
+  // Calendrier & rappels locaux : Utilisateur -> Kaji -> Koyomi -> Kaji
+  if (
+    normalized.includes('koyomi') ||
+    normalized.includes('agenda') ||
+    normalized.includes('calendrier') ||
+    normalized.includes('rappel') ||
+    normalized.includes('rendez-vous') ||
+    normalized.includes('echeance')
+  ) {
+    const koyomiAgent = agents.find((a) => a.id === 'agent.koyomi');
+    if (!koyomiAgent || koyomiAgent.status !== 'active') {
+      trace.push({
+        actor: 'Registre',
+        action: 'Agent Koyomi inactif dans le registre central',
+        status: 'blocked',
+      });
+      return {
+        result: {
+          id: uid('exec'),
+          timestamp,
+          query,
+          intent: 'Agenda & rappels (Koyomi)',
+          summary: 'L’Agent Koyomi n’est pas actif dans le registre central.',
+          trace,
+          matchedFiles: [],
+          duplicateGroups: [],
+          blockedReason: 'Agent inactif',
+        },
+        newAuditEntries: [],
+      };
+    }
+
+    const parsedCal = parseFrenchCalendarInput(query);
+    trace.push({
+      actor: 'Kaji → Koyomi',
+      action: `Mission ${parsedCal.action} transmise à Koyomi (stockage local)`,
+      status: 'ok',
+    });
+
+    const koyomiOut = runKoyomiAction({
+      action: parsedCal.action,
+      events,
+      title: parsedCal.title,
+      dateIso: parsedCal.dateIso,
+      time: parsedCal.time,
+    });
+
+    trace.push({
+      actor: 'Koyomi → Kaji',
+      action: `${koyomiOut.events.length} événement(s) dans l’agenda`,
+      status: koyomiOut.pendingConfirmation ? 'pending' : 'ok',
+    });
+
+    return {
+      result: {
+        id: uid('exec'),
+        timestamp,
+        query,
+        intent: 'Agenda local (Koyomi)',
+        summary: koyomiOut.summary,
+        trace,
+        matchedFiles: [],
+        duplicateGroups: [],
+        calendarEvents: koyomiOut.events,
+        pendingConfirmation: koyomiOut.pendingConfirmation,
+      },
+      newAuditEntries: [koyomiOut.auditEntry],
+      updatedEvents: koyomiOut.addedEvent ? koyomiOut.events : undefined,
+    };
+  }
+
+  // Ouverture contrôlée sur liste blanche : Utilisateur -> Kaji -> Tobira -> Kaji
+  if (
+    /\btobira\b/.test(normalized) ||
+    normalized.includes('mode dock') ||
+    normalized.includes('ouvrir le journal') ||
+    normalized.includes('ouvrir l\'application') ||
+    normalized.includes('lancer ')
+  ) {
+    const tobiraAgent = agents.find((a) => a.id === 'agent.tobira');
+    if (!tobiraAgent || tobiraAgent.status !== 'active') {
+      trace.push({
+        actor: 'Registre',
+        action: 'Agent Tobira inactif dans le registre central',
+        status: 'blocked',
+      });
+      return {
+        result: {
+          id: uid('exec'),
+          timestamp,
+          query,
+          intent: 'Ouverture autorisée (Tobira)',
+          summary: 'L’Agent Tobira n’est pas actif dans le registre central.',
+          trace,
+          matchedFiles: [],
+          duplicateGroups: [],
+          blockedReason: 'Agent inactif',
+        },
+        newAuditEntries: [],
+      };
+    }
+
+    const target = resolveTobiraTargetFromText(query);
+    trace.push({
+      actor: 'Kaji → Tobira',
+      action: `Vérification liste blanche pour « ${target} »`,
+      status: 'ok',
+    });
+    const tOut = runTobiraWhitelistCheck(target);
+    trace.push({
+      actor: 'Tobira → Kaji',
+      action: tOut.allowed
+        ? `Cible validée : ${tOut.launchTarget?.label}`
+        : 'Cible refusée (absente de la liste blanche)',
+      status: tOut.allowed ? 'ok' : 'blocked',
+    });
+
+    return {
+      result: {
+        id: uid('exec'),
+        timestamp,
+        query,
+        intent: 'Liste blanche applications (Tobira)',
+        summary: tOut.summary,
+        trace,
+        matchedFiles: [],
+        duplicateGroups: [],
+        tobiraTarget: tOut.launchTarget,
+        blockedReason: tOut.allowed ? undefined : 'Hors liste blanche',
+      },
+      newAuditEntries: [tOut.auditEntry],
+    };
+  }
+
+  // Analyse statique de code multi-agents : Utilisateur -> Kaji -> Kura -> Kaji -> Tsumugi -> Kaji
+  if (
+    normalized.includes('tsumugi') ||
+    normalized.includes('analyser le code') ||
+    normalized.includes('analyse de code') ||
+    normalized.includes('analyse statique') ||
+    normalized.includes('audit code') ||
+    normalized.includes('verifier le code')
+  ) {
+    const tsumugiAgent = agents.find((a) => a.id === 'agent.tsumugi');
+    if (!tsumugiAgent || tsumugiAgent.status !== 'active') {
+      trace.push({
+        actor: 'Registre',
+        action: 'Agent Tsumugi inactif dans le registre central',
+        status: 'blocked',
+      });
+      return {
+        result: {
+          id: uid('exec'),
+          timestamp,
+          query,
+          intent: 'Analyse statique (Tsumugi)',
+          summary: 'L’Agent Tsumugi n’est pas actif dans le registre central.',
+          trace,
+          matchedFiles: [],
+          duplicateGroups: [],
+          blockedReason: 'Agent inactif',
+        },
+        newAuditEntries: [],
+      };
+    }
+
+    trace.push({
+      actor: 'Kaji → Kura',
+      action: `Collecte des fichiers autorisés (${allowedFiles.length} élément(s)) sans exécution`,
+      status: 'ok',
+    });
+    trace.push({
+      actor: 'Kura → Kaji',
+      action: 'Liste des fichiers de code transmise à Kaji (aucun contact direct Kura ↔ Tsumugi)',
+      status: 'ok',
+    });
+
+    const tsumugiOut = runTsumugiAnalysis({ allowedFiles });
+
+    trace.push({
+      actor: 'Kaji → Tsumugi',
+      action: `Mission analyze_code confiée sur ${tsumugiOut.report.filesCount} fichier(s) de code`,
+      status: 'ok',
+    });
+    trace.push({
+      actor: 'Tsumugi → Kaji',
+      action: `Rapport statique retourné : ${tsumugiOut.report.totalLines} ligne(s), ${tsumugiOut.report.totalSymbols} symbole(s), ${tsumugiOut.report.alerts.length} remarque(s)`,
+      status: 'ok',
+    });
+
+    return {
+      result: {
+        id: uid('exec'),
+        timestamp,
+        query,
+        intent: 'Analyse de code multi-agents (Kura + Tsumugi)',
+        summary: tsumugiOut.summary,
+        trace,
+        matchedFiles: tsumugiOut.analyzedFiles,
+        duplicateGroups: [],
+        codeReport: tsumugiOut.report,
+      },
+      newAuditEntries: [tsumugiOut.auditEntry],
+    };
+  }
+
+  // Audit sécurité & intégrité multi-agents : Utilisateur -> Kaji -> Kura -> Kaji -> Kagami -> Kaji
+  if (
+    normalized.includes('audit') ||
+    normalized.includes('kagami') ||
+    normalized.includes('integrite') ||
+    normalized.includes('securite') ||
+    (normalized.includes('verifier') && (normalized.includes('journal') || normalized.includes('systeme')))
+  ) {
+    const kagamiAgent = agents.find((a) => a.id === 'agent.kagami');
+    if (!kagamiAgent || kagamiAgent.status !== 'active') {
+      trace.push({
+        actor: 'Registre',
+        action: 'Agent Kagami inactif dans le registre central',
+        status: 'blocked',
+      });
+      return {
+        result: {
+          id: uid('exec'),
+          timestamp,
+          query,
+          intent: 'Audit sécurité (Kagami)',
+          summary: 'L’Agent Kagami n’est pas actif dans le registre central.',
+          trace,
+          matchedFiles: [],
+          duplicateGroups: [],
+          blockedReason: 'Agent inactif',
+        },
+        newAuditEntries: [],
+      };
+    }
+
+    const dupGroups = computeDuplicateGroups(allowedFiles);
+    trace.push({
+      actor: 'Kaji → Kura',
+      action: `Collecte d’inventaire autorisé (${allowedFiles.length} fichier(s), ${dupGroups.length} groupe(s) de doublons)`,
+      status: 'ok',
+    });
+    trace.push({
+      actor: 'Kura → Kaji',
+      action: 'Instantané des métadonnées transmis à Kaji (aucun contact direct Kura ↔ Kagami)',
+      status: 'ok',
+    });
+
+    const kagamiOut = runKagamiAudit({
+      allowedFiles,
+      duplicateGroups: dupGroups,
+      auditLog,
+      skills,
+      policy,
+    });
+
+    trace.push({
+      actor: 'Kaji → Kagami',
+      action: `Mission audit_security confiée sur ${allowedFiles.length} fichier(s) et ${auditLog.length} entrée(s) de journal`,
+      status: 'ok',
+    });
+    trace.push({
+      actor: 'Kagami → Kaji',
+      action: `Rapport retourné : ${kagamiOut.report.scoreLabel} (${kagamiOut.report.findings.length} vérifications)`,
+      status: 'ok',
+    });
+
+    return {
+      result: {
+        id: uid('exec'),
+        timestamp,
+        query,
+        intent: 'Audit multi-agents (Kura + Kagami)',
+        summary: kagamiOut.summary,
+        trace,
+        matchedFiles: kagamiOut.flaggedFiles,
+        duplicateGroups: dupGroups,
+        auditReport: kagamiOut.report,
+      },
+      newAuditEntries: [kagamiOut.auditEntry],
     };
   }
 
@@ -948,6 +1268,8 @@ export function runKajiWithPlan({
   agents,
   skills,
   policy,
+  auditLog = [],
+  events = [],
 }: RunKajiWithPlanInput): RunKajiOutput {
   const timestamp = nowIso();
   const baseTrace: RouteTraceStep[] = [
@@ -981,8 +1303,80 @@ export function runKajiWithPlan({
     };
   }
 
+  if (plan.intent === 'calendar_event') {
+    const action = plan.calendarAction ?? 'list';
+    const calOut = runKoyomiAction({
+      action,
+      events,
+      title: plan.eventTitle,
+      dateIso: plan.eventDate,
+      time: plan.eventTime,
+    });
+    return {
+      result: {
+        id: uid('exec'),
+        timestamp,
+        query,
+        intent: 'Agenda local (Koyomi)',
+        summary: calOut.summary,
+        trace: [
+          ...baseTrace,
+          { actor: 'Kaji → Koyomi', action: `Mission ${action} exécutée localement`, status: 'ok' },
+          {
+            actor: 'Koyomi → Kaji',
+            action: `${calOut.events.length} événement(s) retourné(s)`,
+            status: calOut.pendingConfirmation ? 'pending' : 'ok',
+          },
+        ],
+        matchedFiles: [],
+        duplicateGroups: [],
+        calendarEvents: calOut.events,
+        pendingConfirmation: calOut.pendingConfirmation,
+        brainEngine: 'gemini',
+      },
+      newAuditEntries: [calOut.auditEntry],
+      updatedEvents: calOut.addedEvent ? calOut.events : undefined,
+    };
+  }
+
+  if (plan.intent === 'open_app') {
+    const target: TobiraTargetId | 'unknown' =
+      plan.targetApp && plan.targetApp !== 'unknown'
+        ? plan.targetApp
+        : resolveTobiraTargetFromText(query);
+    const tOut = runTobiraWhitelistCheck(target);
+    return {
+      result: {
+        id: uid('exec'),
+        timestamp,
+        query,
+        intent: 'Liste blanche applications (Tobira)',
+        summary: tOut.summary,
+        trace: [
+          ...baseTrace,
+          { actor: 'Kaji → Tobira', action: `Vérification liste blanche (${target})`, status: 'ok' },
+          {
+            actor: 'Tobira → Kaji',
+            action: tOut.allowed ? `Cible validée : ${tOut.launchTarget?.label}` : 'Cible refusée',
+            status: tOut.allowed ? 'ok' : 'blocked',
+          },
+        ],
+        matchedFiles: [],
+        duplicateGroups: [],
+        tobiraTarget: tOut.launchTarget,
+        blockedReason: tOut.allowed ? undefined : 'Hors liste blanche',
+        brainEngine: 'gemini',
+      },
+      newAuditEntries: [tOut.auditEntry],
+    };
+  }
+
   let delegatedQuery = query;
-  if (plan.intent === 'pick_folder') {
+  if (plan.intent === 'analyze_code') {
+    delegatedQuery = 'analyser le code avec tsumugi';
+  } else if (plan.intent === 'audit_security') {
+    delegatedQuery = 'audit sécurité kagami';
+  } else if (plan.intent === 'pick_folder') {
     delegatedQuery = 'ajouter un dossier';
   } else if (plan.intent === 'registry_info') {
     delegatedQuery = 'agent registre';
@@ -1014,6 +1408,8 @@ export function runKajiWithPlan({
     agents,
     skills,
     policy,
+    auditLog,
+    events,
   });
 
   // Conserver la requête originale dans l'historique & enrichir la trace avec l'analyse IA

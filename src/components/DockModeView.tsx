@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   CornerDownLeft,
+  ExternalLink,
   FileText,
   FolderPlus,
   Loader2,
@@ -18,6 +19,7 @@ import {
 import {
   ChatMessage,
   PendingConfirmation,
+  TobiraTargetId,
   VirtualFile,
 } from '../types/maia';
 import { normalizeText, runAdvancedSearch } from '../core/advancedSearch';
@@ -36,6 +38,7 @@ interface DockModeViewProps {
   onPickLocalFolder: () => void;
   onOpenSettings: () => void;
   onSwitchToWindow: () => void;
+  onLaunchTobiraTarget: (target: TobiraTargetId) => void;
 }
 
 interface UeliItem {
@@ -49,25 +52,46 @@ interface UeliItem {
 
 const QUICK_COMMANDS: UeliItem[] = [
   {
-    id: 'cmd-dup',
+    id: 'cmd-kagami',
     kind: 'command',
-    title: 'Détecter les doublons (Kura)',
-    subtitle: 'Comparer les empreintes SHA-256 sans rien supprimer',
-    payload: 'Détecter les doublons',
+    title: 'Audit sécurité & intégrité (Kura + Kagami)',
+    subtitle: 'Contrôler les permissions, le journal et les scripts suspects',
+    payload: 'Fais un audit complet de sécurité et du journal avec Kagami',
   },
   {
-    id: 'cmd-org',
+    id: 'cmd-tsumugi',
     kind: 'command',
-    title: 'Organiser les fichiers par type (simulation)',
-    subtitle: 'Préparer un plan de rangement réversible avec confirmation',
-    payload: 'Organiser les fichiers par type',
+    title: 'Analyser le code sans exécution (Kura + Tsumugi)',
+    subtitle: 'Inspection statique des scripts et motifs à risque',
+    payload: 'Demande à Tsumugi d’analyser le code dans mes dossiers autorisés',
   },
   {
-    id: 'cmd-date',
+    id: 'cmd-ami',
     kind: 'command',
-    title: 'Trier les fichiers par date',
-    subtitle: 'Classer du plus récent au plus ancien',
-    payload: 'Trier par date',
+    title: 'Recherche Web contrôlée (Ami)',
+    subtitle: 'Interroger le Web avec sources vérifiées, isolé des fichiers locaux',
+    payload: 'Recherche sur le Web les nouveautés officielles de Python 3.13 avec Ami',
+  },
+  {
+    id: 'cmd-koyomi',
+    kind: 'command',
+    title: 'Agenda & prochains rappels (Koyomi)',
+    subtitle: 'Consulter ou ajouter un rappel localement',
+    payload: 'Affiche mon agenda et mes prochains rappels avec Koyomi',
+  },
+  {
+    id: 'cmd-kodo',
+    kind: 'command',
+    title: 'Métriques système en lecture seule (Kodo)',
+    subtitle: 'CPU, RAM disponible et runtime serveur sans shell',
+    payload: 'Demande à Kodo les métriques système CPU et mémoire',
+  },
+  {
+    id: 'cmd-tobira',
+    kind: 'command',
+    title: 'Ouvrir le journal d’audit (Tobira)',
+    subtitle: 'Accès contrôlé sur liste blanche',
+    payload: 'Tobira ouvre le journal d’audit',
   },
   {
     id: 'act-folder',
@@ -98,6 +122,7 @@ export const DockModeView: React.FC<DockModeViewProps> = ({
   onPickLocalFolder,
   onOpenSettings,
   onSwitchToWindow,
+  onLaunchTobiraTarget,
 }) => {
   const [draft, setDraft] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -423,6 +448,33 @@ export const DockModeView: React.FC<DockModeViewProps> = ({
                             ))}
                           </div>
                         )}
+                      {exec?.webSources && exec.webSources.length > 0 && (
+                        <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 bg-white">
+                          {exec.webSources.slice(0, 3).map((src) => (
+                            <a
+                              key={src.url}
+                              href={src.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="w-full px-3 py-1.5 flex items-center justify-between gap-2 text-left text-xs hover:bg-slate-50"
+                            >
+                              <span className="truncate font-medium text-blue-700">
+                                {src.title}
+                              </span>
+                              <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />
+                            </a>
+                          ))}
+                        </div>
+                      )}
+                      {exec?.tobiraTarget && (
+                        <button
+                          type="button"
+                          onClick={() => onLaunchTobiraTarget(exec.tobiraTarget!.target)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer"
+                        >
+                          <span>Ouvrir {exec.tobiraTarget.label}</span>
+                        </button>
+                      )}
                     </div>
                   );
                 })}
