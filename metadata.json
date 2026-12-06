@@ -1,0 +1,5 @@
+{
+  "name": "MAIA — Multi-Agent Intelligent Assistant",
+  "description": "Console d'architecture et simulateur local du système multi-agents MAIA : superviseur Kaji, agent fichiers Kura, registre central, permissions, skills natifs et rapport d'inspection Phase 0.",
+  "requestFramePermissions": []
+}
