@@ -16,7 +16,14 @@ import {
   INITIAL_POLICY,
   INITIAL_SKILLS,
 } from './data/initialState';
-import { buildProgressSteps, runKajiRequest } from './core/kajiEngine';
+import {
+  runKajiRequest,
+  runKajiWithPlan,
+} from './core/kajiEngine';
+import {
+  synthesizeWithKajiBrain,
+  understandWithKajiBrain,
+} from './core/kajiBrainClient';
 import {
   ImportedFolderResult,
   loadFromDirectoryHandle,
@@ -143,8 +150,10 @@ export function App() {
 
   const timersRef = useRef<number[]>([]);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
+  const requestSeqRef = useRef(0);
 
   const clearTimers = () => {
+    requestSeqRef.current += 1;
     for (const t of timersRef.current) {
       window.clearTimeout(t);
     }
@@ -519,35 +528,38 @@ export function App() {
     updateSessionMessages(sessionId, (prev) => [...prev, followUpMessage]);
   };
 
-  const handleSendMessage = (query: string) => {
-    if (!query.trim() || isBusy) return;
+  const handleSendMessage = async (query: string) => {
+    const cleanQuery = query.trim();
+    if (!cleanQuery || isBusy) return;
     clearTimers();
+    const currentSeq = ++requestSeqRef.current;
     setIsBusy(true);
 
     const sessionId = activeSession.id;
-    const isFirst = activeSession.messages.length === 0;
+    const historySnapshot = activeSession.messages;
+    const isFirst = historySnapshot.length === 0;
     const nextTitle = isFirst
-      ? query.trim().length > 36
-        ? `${query.trim().slice(0, 36)}…`
-        : query.trim()
+      ? cleanQuery.length > 36
+        ? `${cleanQuery.slice(0, 36)}…`
+        : cleanQuery
       : undefined;
 
     const userMsg: ChatMessage = {
       id: `msg-${Math.random().toString(36).slice(2, 8)}`,
       role: 'user',
       timestamp: new Date().toISOString(),
-      text: query.trim(),
+      text: cleanQuery,
     };
 
-    const steps = buildProgressSteps(query);
     const kajiMsgId = `msg-${Math.random().toString(36).slice(2, 8)}`;
+    const initialSteps = ['Kaji analyse votre demande (cerveau Phase 4/5)…'];
     const loadingMsg: ChatMessage = {
       id: kajiMsgId,
       role: 'kaji',
       timestamp: new Date().toISOString(),
       text: '',
       isLoading: true,
-      loadingSteps: steps,
+      loadingSteps: initialSteps,
       currentStepIndex: 0,
     };
 
@@ -557,29 +569,125 @@ export function App() {
       nextTitle,
     );
 
-    const stepDelay = 520;
-    for (let idx = 1; idx < steps.length; idx++) {
-      const timer = window.setTimeout(() => {
-        updateSessionMessages(sessionId, (prev) =>
-          prev.map((m) =>
-            m.id === kajiMsgId ? { ...m, currentStepIndex: idx } : m,
-          ),
-        );
-      }, idx * stepDelay);
-      timersRef.current.push(timer);
-    }
+    const pushLoadingStep = (stepsList: string[], activeIdx: number) => {
+      if (requestSeqRef.current !== currentSeq) return;
+      updateSessionMessages(sessionId, (prev) =>
+        prev.map((m) =>
+          m.id === kajiMsgId
+            ? { ...m, loadingSteps: stepsList, currentStepIndex: activeIdx }
+            : m,
+        ),
+      );
+    };
 
-    const finalTimer = window.setTimeout(() => {
-      const { result, newAuditEntries } = runKajiRequest({
-        query,
+    try {
+      const brainResp = await understandWithKajiBrain({
+        query: cleanQuery,
+        history: historySnapshot,
         files,
-        agents: INITIAL_AGENTS,
         skills,
         policy,
       });
 
-      if (newAuditEntries.length > 0) {
-        setAuditLog((prev) => [...newAuditEntries, ...prev]);
+      if (requestSeqRef.current !== currentSeq) return;
+
+      let output: ReturnType<typeof runKajiRequest>;
+
+      if (brainResp.ok) {
+        const plan = brainResp.data;
+        const step2 =
+          plan.intent === 'chat'
+            ? 'Kaji prépare sa réponse…'
+            : `Kaji parle à Kura (${plan.reasoningSummary})…`;
+        const steps = [initialSteps[0], step2];
+        pushLoadingStep(steps, 1);
+
+        output = runKajiWithPlan({
+          query: cleanQuery,
+          plan,
+          files,
+          agents: INITIAL_AGENTS,
+          skills,
+          policy,
+        });
+
+        const shouldSynthesize =
+          (plan.needsFileSynthesis || plan.intent === 'summarize_files') &&
+          output.result.matchedFiles.length > 0 &&
+          !output.result.pendingConfirmation &&
+          !output.result.blockedReason;
+
+        if (shouldSynthesize) {
+          pushLoadingStep(
+            [...steps, 'Kaji synthétise les extraits retournés par Kura…'],
+            2,
+          );
+
+          const synth = await synthesizeWithKajiBrain({
+            query: cleanQuery,
+            intent: output.result.intent,
+            reasoningSummary: plan.reasoningSummary,
+            matchedFiles: output.result.matchedFiles,
+            duplicateGroupsCount: output.result.duplicateGroups.length,
+            blockedReason: output.result.blockedReason,
+          });
+
+          if (requestSeqRef.current !== currentSeq) return;
+
+          if (synth.ok) {
+            output.result.summary = synth.data;
+            output.result.trace = [
+              ...output.result.trace,
+              {
+                actor: 'Kaji (Synthèse Phase 4/5)',
+                action: 'Réponse rédigée à partir des fichiers autorisés retournés par Kura',
+                status: 'ok',
+              },
+            ];
+          } else {
+            output.result.brainNotice = synth.errorMessage;
+            output.result.trace = [
+              ...output.result.trace,
+              {
+                actor: 'Kaji (Secours Phase 3)',
+                action: `Synthèse IA indisponible (${synth.errorMessage}) — résumé déterministe conservé`,
+                status: 'ok',
+              },
+            ];
+          }
+        }
+      } else {
+        pushLoadingStep(
+          [
+            initialSteps[0],
+            'Cerveau IA indisponible — bascule sur le moteur à règles Phase 3…',
+          ],
+          1,
+        );
+        output = runKajiRequest({
+          query: cleanQuery,
+          files,
+          agents: INITIAL_AGENTS,
+          skills,
+          policy,
+        });
+        output.result.brainEngine = 'rules-fallback';
+        output.result.brainNotice = brainResp.errorMessage;
+        output.result.trace = [
+          output.result.trace[0],
+          {
+            actor: 'Kaji (Secours Phase 3)',
+            action: `${brainResp.errorMessage} — moteur à règles déterministes appliqué`,
+            status: 'ok',
+          },
+          ...output.result.trace.slice(1),
+        ];
+      }
+
+      if (requestSeqRef.current !== currentSeq) return;
+
+      if (output.newAuditEntries.length > 0) {
+        setAuditLog((prev) => [...output.newAuditEntries, ...prev]);
       }
 
       updateSessionMessages(sessionId, (prev) =>
@@ -588,35 +696,35 @@ export function App() {
             ? {
                 ...m,
                 isLoading: false,
-                text: result.summary,
-                execution: result,
+                text: output.result.summary,
+                execution: output.result,
               }
             : m,
         ),
       );
 
-      if (result.pendingConfirmation) {
+      if (output.result.pendingConfirmation) {
         const needsConfirm =
-          result.pendingConfirmation.actionType === 'quarantine'
+          output.result.pendingConfirmation.actionType === 'quarantine'
             ? policy.requireConfirmationForQuarantine
-            : result.pendingConfirmation.actionType === 'restore'
+            : output.result.pendingConfirmation.actionType === 'restore'
               ? policy.requireConfirmationForRestore
               : true;
 
         if (needsConfirm) {
-          setPendingConfirmation(result.pendingConfirmation);
+          setPendingConfirmation(output.result.pendingConfirmation);
         } else {
           setPendingConfirmation(null);
-          executeFileMove(result.pendingConfirmation, false, sessionId);
+          executeFileMove(output.result.pendingConfirmation, false, sessionId);
         }
       } else {
         setPendingConfirmation(null);
       }
-
-      setIsBusy(false);
-    }, steps.length * stepDelay + 220);
-
-    timersRef.current.push(finalTimer);
+    } finally {
+      if (requestSeqRef.current === currentSeq) {
+        setIsBusy(false);
+      }
+    }
   };
 
   const handleConfirmAction = (confirmation: PendingConfirmation) => {

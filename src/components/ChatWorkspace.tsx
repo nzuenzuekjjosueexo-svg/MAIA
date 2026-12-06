@@ -33,8 +33,13 @@ interface ChatWorkspaceProps {
 
 const SUGGESTIONS = [
   {
-    title: 'Recherche avancée (noms & équivalents)',
-    detail: 'Ex. « Trouver les documents ou fature » (fautes de frappe & synonymes)',
+    title: 'Analyser et résumer mes documents',
+    detail: 'Ex. « Résume les notes d’architecture et la facture matériel »',
+    prompt: 'Résume ce que contiennent les notes d’architecture et la facture matériel',
+  },
+  {
+    title: 'Recherche sémantique (fautes & synonymes)',
+    detail: 'Ex. « Trouver les documents ou fature »',
     prompt: 'Trouver les documents ou fature',
   },
   {
@@ -46,11 +51,6 @@ const SUGGESTIONS = [
     title: 'Détecter les doublons',
     detail: 'Laisser Kura comparer les empreintes sans rien supprimer',
     prompt: 'Détecter les doublons',
-  },
-  {
-    title: 'Sélectionner un dossier sur mon PC',
-    detail: 'Autoriser Kura à naviguer dans un dossier réel de votre ordinateur',
-    prompt: '__PICK_FOLDER__',
   },
 ];
 
@@ -249,9 +249,15 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                             </div>
                           )}
 
-                          <p className="text-sm sm:text-[15px] text-slate-800 leading-relaxed">
+                          <p className="text-sm sm:text-[15px] text-slate-800 leading-relaxed whitespace-pre-line">
                             {msg.text}
                           </p>
+
+                          {exec?.brainNotice && (
+                            <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                              {exec.brainNotice} (Exécution assurée via le moteur à règles Phase 3).
+                            </p>
+                          )}
 
                           {exec?.offerFolderPicker && (
                             <div>
@@ -468,7 +474,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
             </button>
           </div>
           <p className="text-center text-[11px] text-slate-500">
-            Kaji coordonne Kura localement · Recherche avancée par noms, fautes de frappe et équivalents activée
+            Kaji (cerveau Phase 4/5 + garde-fou à règles Phase 3) coordonne Kura dans vos dossiers autorisés
           </p>
         </form>
       </div>

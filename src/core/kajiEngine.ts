@@ -2,6 +2,7 @@ import {
   AgentContract,
   AuditEntry,
   DuplicateGroup,
+  KajiBrainPlan,
   KajiExecutionResult,
   OrganizeMoveItem,
   RouteTraceStep,
@@ -933,6 +934,123 @@ export function runKajiRequest({
       duplicateGroups: [],
     },
     newAuditEntries: audits,
+  };
+}
+
+interface RunKajiWithPlanInput extends RunKajiInput {
+  plan: KajiBrainPlan;
+}
+
+export function runKajiWithPlan({
+  query,
+  plan,
+  files,
+  agents,
+  skills,
+  policy,
+}: RunKajiWithPlanInput): RunKajiOutput {
+  const timestamp = nowIso();
+  const baseTrace: RouteTraceStep[] = [
+    { actor: 'Utilisateur', action: `Demande envoyée à Kaji : « ${query.trim()} »`, status: 'ok' },
+    {
+      actor: 'Kaji (Cerveau Phase 4/5)',
+      action: `${plan.reasoningSummary} (intention : ${plan.intent})`,
+      status: 'ok',
+    },
+  ];
+
+  if (plan.intent === 'chat') {
+    return {
+      result: {
+        id: uid('exec'),
+        timestamp,
+        query,
+        intent: 'Conversation Kaji (Phase 4/5)',
+        summary:
+          plan.directReply?.trim() ||
+          'Je suis Kaji, le superviseur central de MAIA. Comment puis-je vous aider avec vos fichiers autorisés ?',
+        trace: [
+          ...baseTrace,
+          { actor: 'Kaji → Utilisateur', action: 'Réponse directe formulée', status: 'ok' },
+        ],
+        matchedFiles: [],
+        duplicateGroups: [],
+        brainEngine: 'gemini',
+      },
+      newAuditEntries: [],
+    };
+  }
+
+  let delegatedQuery = query;
+  if (plan.intent === 'pick_folder') {
+    delegatedQuery = 'ajouter un dossier';
+  } else if (plan.intent === 'registry_info') {
+    delegatedQuery = 'agent registre';
+  } else if (plan.intent === 'duplicates') {
+    delegatedQuery = 'détecter les doublons';
+  } else if (plan.intent === 'organize') {
+    delegatedQuery = 'organiser les fichiers par type';
+  } else if (plan.intent === 'sort') {
+    delegatedQuery =
+      plan.sortCriterion === 'name'
+        ? 'trier par nom'
+        : plan.sortCriterion === 'size'
+          ? 'trier par taille'
+          : 'trier par date';
+  } else if (plan.intent === 'rename' && plan.targetFileName && plan.newName) {
+    delegatedQuery = `Renommer ${plan.targetFileName} en ${plan.newName}`;
+  } else if (plan.intent === 'quarantine' && plan.targetFileName) {
+    delegatedQuery = `Mettre en quarantaine ${plan.targetFileName}`;
+  } else if (plan.intent === 'restore' && plan.targetFileName) {
+    delegatedQuery = `Restaurer ${plan.targetFileName}`;
+  } else if (plan.intent === 'search' || plan.intent === 'summarize_files') {
+    const searchSeed = [plan.kuraQuery, plan.targetFileName].filter(Boolean).join(' ').trim();
+    delegatedQuery = searchSeed || query;
+  }
+
+  const output = runKajiRequest({
+    query: delegatedQuery,
+    files,
+    agents,
+    skills,
+    policy,
+  });
+
+  // Conserver la requête originale dans l'historique & enrichir la trace avec l'analyse IA
+  const mergedTrace: RouteTraceStep[] = [
+    ...baseTrace,
+    ...output.result.trace.slice(2),
+  ];
+
+  let matchedFiles = output.result.matchedFiles;
+  if (
+    (plan.intent === 'search' || plan.intent === 'summarize_files') &&
+    plan.targetFileName
+  ) {
+    const allowedFiles = filterAllowedFiles(files, policy);
+    const exactTarget = allowedFiles.find(
+      (f) => !f.quarantined && normalizeText(f.name) === normalizeText(plan.targetFileName!),
+    );
+    if (exactTarget && !matchedFiles.some((m) => m.id === exactTarget.id)) {
+      matchedFiles = [exactTarget, ...matchedFiles];
+    }
+  }
+
+  const intentLabel =
+    plan.intent === 'summarize_files'
+      ? 'Analyse & synthèse documentaire (Phase 4/5)'
+      : output.result.intent;
+
+  return {
+    result: {
+      ...output.result,
+      query,
+      intent: intentLabel,
+      trace: mergedTrace,
+      matchedFiles,
+      brainEngine: 'gemini',
+    },
+    newAuditEntries: output.newAuditEntries,
   };
 }
 

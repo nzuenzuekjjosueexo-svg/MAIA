@@ -106,6 +106,30 @@ export interface SearchMatchDetail {
   reasons: string[];
 }
 
+export type KajiPlannedIntent =
+  | 'search'
+  | 'summarize_files'
+  | 'duplicates'
+  | 'sort'
+  | 'organize'
+  | 'rename'
+  | 'quarantine'
+  | 'restore'
+  | 'pick_folder'
+  | 'registry_info'
+  | 'chat';
+
+export interface KajiBrainPlan {
+  intent: KajiPlannedIntent;
+  reasoningSummary: string;
+  kuraQuery?: string;
+  targetFileName?: string;
+  newName?: string;
+  sortCriterion?: 'date' | 'name' | 'size';
+  needsFileSynthesis: boolean;
+  directReply?: string;
+}
+
 export interface KajiExecutionResult {
   id: string;
   timestamp: string;
@@ -119,6 +143,8 @@ export interface KajiExecutionResult {
   pendingConfirmation?: PendingConfirmation;
   blockedReason?: string;
   offerFolderPicker?: boolean;
+  brainEngine?: 'gemini' | 'rules-fallback';
+  brainNotice?: string;
 }
 
 export type SettingsTab = 'files' | 'registry' | 'journal' | 'inspection';
