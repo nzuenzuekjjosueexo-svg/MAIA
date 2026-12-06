@@ -41,6 +41,7 @@ export interface VirtualFile {
   content: string;
   quarantined: boolean;
   originalFolder?: string;
+  previousName?: string;
   source?: 'sandbox' | 'local';
   relativePath?: string;
 }
@@ -67,13 +68,22 @@ export interface AuditEntry {
   detail: string;
 }
 
+export interface OrganizeMoveItem {
+  fileId: string;
+  fileName: string;
+  fromFolder: string;
+  toFolder: string;
+}
+
 export interface PendingConfirmation {
   id: string;
-  actionType: 'quarantine' | 'restore';
-  fileId: string;
+  actionType: 'quarantine' | 'restore' | 'rename' | 'organize';
+  fileId?: string;
   fileName: string;
   sourceFolder: string;
   targetFolder: string;
+  newName?: string;
+  organizeMoves?: OrganizeMoveItem[];
   reason: string;
   agentId: string;
   skillId: string;
@@ -90,6 +100,12 @@ export interface DuplicateGroup {
   files: VirtualFile[];
 }
 
+export interface SearchMatchDetail {
+  fileId: string;
+  score: number;
+  reasons: string[];
+}
+
 export interface KajiExecutionResult {
   id: string;
   timestamp: string;
@@ -98,6 +114,7 @@ export interface KajiExecutionResult {
   summary: string;
   trace: RouteTraceStep[];
   matchedFiles: VirtualFile[];
+  searchMatches?: SearchMatchDetail[];
   duplicateGroups: DuplicateGroup[];
   pendingConfirmation?: PendingConfirmation;
   blockedReason?: string;

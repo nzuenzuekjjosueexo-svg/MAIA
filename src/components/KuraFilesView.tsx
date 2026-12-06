@@ -3,9 +3,11 @@ import {
   ArchiveRestore,
   CopyCheck,
   FileText,
+  FolderKanban,
   FolderPlus,
   Loader2,
   Lock,
+  Pencil,
   Search,
   ShieldAlert,
 } from 'lucide-react';
@@ -16,6 +18,7 @@ import {
   formatIsoDate,
   isFolderAllowedByPolicy,
 } from '../core/kajiEngine';
+import { runAdvancedSearch } from '../core/advancedSearch';
 
 interface KuraFilesViewProps {
   files: VirtualFile[];
@@ -26,10 +29,12 @@ interface KuraFilesViewProps {
   onSelectFile: (file: VirtualFile | null) => void;
   onRequestQuarantine: (file: VirtualFile) => void;
   onRequestRestore: (file: VirtualFile) => void;
+  onRequestRename: (file: VirtualFile, newName: string) => void;
+  onRequestOrganize: () => void;
   onPickLocalFolder: () => void;
 }
 
-type SortKey = 'date' | 'name' | 'size';
+type SortKey = 'relevance' | 'date' | 'name' | 'size';
 
 export const KuraFilesView: React.FC<KuraFilesViewProps> = ({
   files,
@@ -40,12 +45,15 @@ export const KuraFilesView: React.FC<KuraFilesViewProps> = ({
   onSelectFile,
   onRequestQuarantine,
   onRequestRestore,
+  onRequestRename,
+  onRequestOrganize,
   onPickLocalFolder,
 }) => {
   const [search, setSearch] = useState('');
   const [folderFilter, setFolderFilter] = useState<string>('ALL');
   const [sortBy, setSortBy] = useState<SortKey>('date');
   const [showDuplicatesOnly, setShowDuplicatesOnly] = useState(false);
+  const [renameDraft, setRenameDraft] = useState('');
 
   const duplicateGroups: DuplicateGroup[] = useMemo(
     () =>
@@ -63,33 +71,46 @@ export const KuraFilesView: React.FC<KuraFilesViewProps> = ({
     return ids;
   }, [duplicateGroups]);
 
+  const searchOutcome = useMemo(() => {
+    const q = search.trim();
+    if (!q) return null;
+    return runAdvancedSearch(q, files);
+  }, [files, search]);
+
+  const matchReasonMap = useMemo(() => {
+    const map = new Map<string, string[]>();
+    if (searchOutcome) {
+      for (const m of searchOutcome.matches) {
+        map.set(m.fileId, m.reasons);
+      }
+    }
+    return map;
+  }, [searchOutcome]);
+
   const filteredFiles = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return files
-      .filter((f) => {
-        if (
-          folderFilter !== 'ALL' &&
-          f.folder !== folderFilter &&
-          !f.folder.startsWith(`${folderFilter}/`)
-        ) {
-          return false;
-        }
-        if (showDuplicatesOnly && !duplicateIds.has(f.id)) return false;
-        if (q) {
-          return (
-            f.name.toLowerCase().includes(q) ||
-            f.extension.toLowerCase().includes(q) ||
-            f.folder.toLowerCase().includes(q)
-          );
-        }
-        return true;
-      })
-      .sort((a, b) => {
-        if (sortBy === 'name') return a.name.localeCompare(b.name, 'fr');
-        if (sortBy === 'size') return b.sizeBytes - a.sizeBytes;
-        return b.modifiedAt.localeCompare(a.modifiedAt);
-      });
-  }, [files, folderFilter, showDuplicatesOnly, duplicateIds, search, sortBy]);
+    const baseList = searchOutcome ? searchOutcome.files : files;
+    const filtered = baseList.filter((f) => {
+      if (
+        folderFilter !== 'ALL' &&
+        f.folder !== folderFilter &&
+        !f.folder.startsWith(`${folderFilter}/`)
+      ) {
+        return false;
+      }
+      if (showDuplicatesOnly && !duplicateIds.has(f.id)) return false;
+      return true;
+    });
+
+    if (searchOutcome && sortBy === 'relevance') {
+      return filtered;
+    }
+
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'name') return a.name.localeCompare(b.name, 'fr');
+      if (sortBy === 'size') return b.sizeBytes - a.sizeBytes;
+      return b.modifiedAt.localeCompare(a.modifiedAt);
+    });
+  }, [files, searchOutcome, folderFilter, showDuplicatesOnly, duplicateIds, sortBy]);
 
   const selectedFile =
     files.find((f) => f.id === selectedFileId) ?? filteredFiles[0] ?? null;
@@ -99,6 +120,13 @@ export const KuraFilesView: React.FC<KuraFilesViewProps> = ({
 
   const localFileCount = files.filter((f) => f.source === 'local').length;
 
+  const handleRenameSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedFile || !renameDraft.trim()) return;
+    onRequestRename(selectedFile, renameDraft.trim());
+    setRenameDraft('');
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -107,28 +135,39 @@ export const KuraFilesView: React.FC<KuraFilesViewProps> = ({
             Agent Kura — Dossiers autorisés et fichiers
           </h1>
           <p className="text-sm text-slate-600 max-w-2xl leading-relaxed">
-            Sélectionnez un dossier réel sur votre ordinateur pour permettre à Kura de l’explorer, trier son contenu et détecter les doublons. Les contenus restent traités comme des données non fiables (Section 8.5).
+            Recherche tolérante aux fautes d’orthographe et équivalents sémantiques, simulation de classement et renommage réversible avec confirmation.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onPickLocalFolder}
-          disabled={isImportingFolder}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          {isImportingFolder ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span>Indexation en cours…</span>
-            </>
-          ) : (
-            <>
-              <FolderPlus className="w-4 h-4" />
-              <span>Sélectionner un dossier sur mon PC</span>
-            </>
-          )}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onRequestOrganize}
+            className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <FolderKanban className="w-4 h-4" />
+            <span>Simuler rangement</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onPickLocalFolder}
+            disabled={isImportingFolder}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {isImportingFolder ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Indexation…</span>
+              </>
+            ) : (
+              <>
+                <FolderPlus className="w-4 h-4" />
+                <span>Dossier sur mon PC</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       {localFileCount > 0 && (
@@ -150,8 +189,11 @@ export const KuraFilesView: React.FC<KuraFilesViewProps> = ({
             <input
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filtrer par nom, extension (.pdf, .md, .txt) ou dossier..."
+              onChange={(e) => {
+                setSearch(e.target.value);
+                if (e.target.value.trim()) setSortBy('relevance');
+              }}
+              placeholder="Recherche avancée : nom, faute de frappe (« fature »), ou équivalent (« document », « brouillon », « photo »)..."
               className="w-full pl-9 pr-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white"
             />
           </div>
@@ -160,10 +202,11 @@ export const KuraFilesView: React.FC<KuraFilesViewProps> = ({
             <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md">
               {(
                 [
-                  { id: 'date', label: 'Par date' },
-                  { id: 'name', label: 'Par nom' },
-                  { id: 'size', label: 'Par taille' },
-                ] as const
+                  ...(search.trim() ? [{ id: 'relevance' as const, label: 'Pertinence' }] : []),
+                  { id: 'date' as const, label: 'Par date' },
+                  { id: 'name' as const, label: 'Par nom' },
+                  { id: 'size' as const, label: 'Par taille' },
+                ]
               ).map((opt) => (
                 <button
                   key={opt.id}
@@ -190,10 +233,16 @@ export const KuraFilesView: React.FC<KuraFilesViewProps> = ({
               }`}
             >
               <CopyCheck className="w-3.5 h-3.5" />
-              <span>Doublons uniquement ({duplicateIds.size})</span>
+              <span>Doublons ({duplicateIds.size})</span>
             </button>
           </div>
         </div>
+
+        {searchOutcome && searchOutcome.expandedLabels.length > 0 && (
+          <div className="text-xs text-slate-600">
+            Équivalents activés : <span className="font-medium text-slate-900">{searchOutcome.expandedLabels.join(', ')}</span>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3">
           <button
@@ -233,7 +282,7 @@ export const KuraFilesView: React.FC<KuraFilesViewProps> = ({
                 Aucun fichier dans ce dossier ou filtre
               </p>
               <p className="text-xs text-slate-500">
-                Sélectionnez un dossier sur votre ordinateur ou modifiez les filtres.
+                Essayez un autre mot-clé, un équivalent sémantique ou sélectionnez un dossier PC.
               </p>
             </div>
           ) : (
@@ -252,11 +301,12 @@ export const KuraFilesView: React.FC<KuraFilesViewProps> = ({
                     const allowed = isFolderAllowed(file.folder);
                     const isSelected = selectedFile?.id === file.id;
                     const isDup = duplicateIds.has(file.id);
+                    const reasons = matchReasonMap.get(file.id);
                     return (
                       <tr
                         key={file.id}
                         onClick={() => onSelectFile(file)}
-                        className={`cursor-pointer transition-colors ${
+                        className={`cursor-pointer transition-colors align-top ${
                           isSelected ? 'bg-blue-50/60' : 'hover:bg-slate-50'
                         }`}
                       >
@@ -264,6 +314,11 @@ export const KuraFilesView: React.FC<KuraFilesViewProps> = ({
                           <div className="font-medium text-slate-900 truncate max-w-[220px]">
                             {file.name}
                           </div>
+                          {reasons && reasons.length > 0 && (
+                            <div className="text-[11px] text-blue-700">
+                              {reasons.join(' · ')}
+                            </div>
+                          )}
                           {isDup && (
                             <div className="text-xs text-amber-700 font-mono">
                               Doublon · {file.hash}
@@ -315,6 +370,11 @@ export const KuraFilesView: React.FC<KuraFilesViewProps> = ({
                   <span aria-hidden="true">·</span>
                   <span>{formatIsoDate(selectedFile.modifiedAt)}</span>
                 </div>
+                {selectedFile.previousName && (
+                  <div className="text-xs text-slate-500 font-mono">
+                    Ancien nom : {selectedFile.previousName}
+                  </div>
+                )}
               </div>
 
               {!isFolderAllowed(selectedFile.folder) ? (
@@ -333,10 +393,35 @@ export const KuraFilesView: React.FC<KuraFilesViewProps> = ({
                       </span>
                       <span className="font-mono">{selectedFile.hash}</span>
                     </div>
-                    <pre className="p-3.5 bg-slate-50 border border-slate-200 rounded-md text-xs font-mono text-slate-700 whitespace-pre-wrap leading-relaxed max-h-56 overflow-y-auto">
+                    <pre className="p-3.5 bg-slate-50 border border-slate-200 rounded-md text-xs font-mono text-slate-700 whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto">
                       {selectedFile.content}
                     </pre>
                   </div>
+
+                  {!selectedFile.quarantined && (
+                    <form onSubmit={handleRenameSubmit} className="pt-2 border-t border-slate-100 space-y-2">
+                      <label className="block text-xs font-medium text-slate-700">
+                        Renommage réversible (avec simulation Kura)
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={renameDraft}
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          placeholder={selectedFile.name}
+                          className="flex-1 min-w-0 px-3 py-1.5 text-xs font-mono bg-slate-50 border border-slate-200 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!renameDraft.trim()}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span>Renommer</span>
+                        </button>
+                      </div>
+                    </form>
+                  )}
 
                   <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
                     {selectedFile.quarantined ? (
@@ -361,9 +446,7 @@ export const KuraFilesView: React.FC<KuraFilesViewProps> = ({
                       </button>
                     )}
                     <span className="text-xs text-slate-500">
-                      {selectedFile.source === 'local'
-                        ? 'Simulation sans modifier le disque réel'
-                        : 'Suppression définitive désactivée'}
+                      Suppression définitive désactivée
                     </span>
                   </div>
                 </>

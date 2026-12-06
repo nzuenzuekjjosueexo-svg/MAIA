@@ -35,6 +35,8 @@ interface SettingsModalProps {
   onSelectFile: (file: VirtualFile | null) => void;
   onRequestQuarantine: (file: VirtualFile) => void;
   onRequestRestore: (file: VirtualFile) => void;
+  onRequestRename: (file: VirtualFile, newName: string) => void;
+  onRequestOrganize: () => void;
   onPickLocalFolder: () => void;
   onAddCustomFolder: (folderPath: string) => void;
   onToggleSkill: (skillId: string) => void;
@@ -72,6 +74,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSelectFile,
   onRequestQuarantine,
   onRequestRestore,
+  onRequestRename,
+  onRequestOrganize,
   onPickLocalFolder,
   onAddCustomFolder,
   onToggleSkill,
@@ -149,6 +153,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onSelectFile={onSelectFile}
                 onRequestQuarantine={onRequestQuarantine}
                 onRequestRestore={onRequestRestore}
+                onRequestRename={onRequestRename}
+                onRequestOrganize={onRequestOrganize}
                 onPickLocalFolder={onPickLocalFolder}
               />
             )}

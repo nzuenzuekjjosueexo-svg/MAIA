@@ -53,7 +53,7 @@ export const InspectionView: React.FC = () => {
             </table>
           </div>
           <p className="text-xs text-slate-500 leading-relaxed">
-            Pour permettre le démarrage dans cet environnement Web Node.js (port 3000), cette application Web interactive reproduit les fondations Phases 0 à 3 (Kaji, Kura, Registre, Permissions, Skills et Journal) tout en conservant intacts <span className="font-mono">CLAUDE.md</span> et <span className="font-mono">Message_Claude.txt</span>.
+            L’application Web démarre sur le port 3000 tandis que le cœur logique Python réel (<span className="font-mono text-slate-800">maia_core/</span> : contrats, permissions, journal atomique, registre, recherche avancée, Kura, Kaji et CLI) est prêt et vérifié via <span className="font-mono text-slate-800">python -m unittest discover -s tests -v</span>.
           </p>
         </div>
 

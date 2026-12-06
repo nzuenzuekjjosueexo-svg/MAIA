@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   ArrowUp,
   Check,
   CheckCircle2,
@@ -32,14 +33,14 @@ interface ChatWorkspaceProps {
 
 const SUGGESTIONS = [
   {
-    title: 'Sélectionner un dossier sur mon PC',
-    detail: 'Autoriser Kura à naviguer dans un dossier réel de votre ordinateur',
-    prompt: '__PICK_FOLDER__',
+    title: 'Recherche avancée (noms & équivalents)',
+    detail: 'Ex. « Trouver les documents ou fature » (fautes de frappe & synonymes)',
+    prompt: 'Trouver les documents ou fature',
   },
   {
-    title: 'Rechercher mes fichiers PDF',
-    detail: 'Demander à Kaji de confier une recherche ciblée à Kura',
-    prompt: 'Rechercher les fichiers PDF',
+    title: 'Simuler l’organisation par type',
+    detail: 'Préparer un plan de rangement réversible avant confirmation',
+    prompt: 'Organiser les fichiers par type',
   },
   {
     title: 'Détecter les doublons',
@@ -47,9 +48,9 @@ const SUGGESTIONS = [
     prompt: 'Détecter les doublons',
   },
   {
-    title: 'Mettre un brouillon en quarantaine',
-    detail: 'Tester la demande de confirmation explicite avant isolation',
-    prompt: 'Mettre en quarantaine rapport_brouillon.txt',
+    title: 'Sélectionner un dossier sur mon PC',
+    detail: 'Autoriser Kura à naviguer dans un dossier réel de votre ordinateur',
+    prompt: '__PICK_FOLDER__',
   },
 ];
 
@@ -135,7 +136,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
               {messages.map((msg) => {
                 if (msg.role === 'user') {
                   return (
-                    <div key={msg.id} className="flex justify-end">
+                    <div key={msg.id} className="flex justify-end maia-message-enter">
                       <div className="max-w-[85%] sm:max-w-[75%] bg-[#e9eef6] text-slate-900 rounded-3xl px-5 py-3 text-sm sm:text-[15px] leading-relaxed">
                         {msg.text}
                       </div>
@@ -145,9 +146,12 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
 
                 const exec = msg.execution;
                 const isTraceOpen = Boolean(expandedTraces[msg.id]);
+                const matchMap = new Map(
+                  (exec?.searchMatches ?? []).map((m) => [m.fileId, m]),
+                );
 
                 return (
-                  <div key={msg.id} className="flex items-start gap-3.5 sm:gap-4">
+                  <div key={msg.id} className="flex items-start gap-3.5 sm:gap-4 maia-message-enter">
                     <div
                       aria-hidden="true"
                       className="w-8 h-8 rounded-full bg-slate-900 text-white flex items-center justify-center text-xs font-semibold shrink-0 mt-0.5"
@@ -157,13 +161,27 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
 
                     <div className="flex-1 min-w-0 space-y-3">
                       {msg.isLoading && msg.loadingSteps ? (
-                        <div className="bg-[#f8fafc] border border-slate-200 rounded-2xl p-4 space-y-2.5">
-                          <div className="flex items-center gap-2.5 text-sm font-medium text-slate-900">
-                            <Loader2 className="w-4 h-4 text-blue-600 animate-spin shrink-0" />
-                            <span>
-                              {msg.loadingSteps[msg.currentStepIndex ?? 0] ??
-                                'Kaji traite votre demande…'}
-                            </span>
+                        <div
+                          aria-live="polite"
+                          className="bg-[#f8fafc] border border-slate-200 rounded-2xl p-4 space-y-3"
+                        >
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5 text-sm font-medium text-slate-900 min-w-0">
+                              <Loader2 className="w-4 h-4 text-blue-600 animate-spin shrink-0" />
+                              <span className="truncate">
+                                {msg.loadingSteps[msg.currentStepIndex ?? 0] ??
+                                  'Kaji traite votre demande…'}
+                              </span>
+                            </div>
+
+                            <div
+                              aria-label="Kaji en cours de traitement"
+                              className="flex items-center gap-1 px-2 py-1 rounded-full bg-slate-200/60 shrink-0"
+                            >
+                              <span className="w-1.5 h-1.5 rounded-full bg-slate-600 maia-typing-dot" />
+                              <span className="w-1.5 h-1.5 rounded-full bg-slate-600 maia-typing-dot maia-typing-dot-2" />
+                              <span className="w-1.5 h-1.5 rounded-full bg-slate-600 maia-typing-dot maia-typing-dot-3" />
+                            </div>
                           </div>
 
                           <div className="space-y-1.5 pl-6">
@@ -174,14 +192,14 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                               return (
                                 <div
                                   key={step}
-                                  className={`flex items-center gap-2 text-xs ${
+                                  className={`flex items-center gap-2 text-xs transition-opacity duration-200 ${
                                     done ? 'text-slate-500' : 'text-slate-800 font-medium'
                                   }`}
                                 >
                                   {done ? (
                                     <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                                   ) : (
-                                    <span className="w-3.5 h-3.5 inline-block text-center text-blue-600">
+                                    <span className="w-3.5 h-3.5 inline-flex items-center justify-center text-blue-600">
                                       •
                                     </span>
                                   )}
@@ -192,7 +210,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                           </div>
                         </div>
                       ) : (
-                        <>
+                        <div className="space-y-3 maia-message-enter">
                           {exec && exec.trace.length > 0 && (
                             <div>
                               <button
@@ -296,32 +314,40 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                                       </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-100">
-                                      {exec.matchedFiles.map((file) => (
-                                        <tr
-                                          key={file.id}
-                                          className="hover:bg-slate-50 transition-colors"
-                                        >
-                                          <td className="py-2 px-3.5 font-medium text-slate-900">
-                                            <button
-                                              type="button"
-                                              onClick={() => onOpenFileInSettings(file)}
-                                              className="inline-flex items-center gap-1.5 hover:text-blue-700 hover:underline underline-offset-2 text-left cursor-pointer"
-                                            >
-                                              <FolderOpen className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                                              <span>{file.name}</span>
-                                            </button>
-                                          </td>
-                                          <td className="py-2 px-3 font-mono text-xs text-slate-600 max-w-[180px] truncate">
-                                            {file.folder}
-                                          </td>
-                                          <td className="py-2 px-3 text-right font-mono tabular-nums text-xs text-slate-600">
-                                            {formatBytes(file.sizeBytes)}
-                                          </td>
-                                          <td className="py-2 px-3.5 text-right font-mono tabular-nums text-xs text-slate-500 hidden sm:table-cell">
-                                            {formatIsoDate(file.modifiedAt)}
-                                          </td>
-                                        </tr>
-                                      ))}
+                                      {exec.matchedFiles.map((file) => {
+                                        const matchInfo = matchMap.get(file.id);
+                                        return (
+                                          <tr
+                                            key={file.id}
+                                            className="hover:bg-slate-50 transition-colors align-top"
+                                          >
+                                            <td className="py-2 px-3.5 font-medium text-slate-900">
+                                              <button
+                                                type="button"
+                                                onClick={() => onOpenFileInSettings(file)}
+                                                className="inline-flex items-center gap-1.5 hover:text-blue-700 hover:underline underline-offset-2 text-left cursor-pointer"
+                                              >
+                                                <FolderOpen className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                                <span>{file.name}</span>
+                                              </button>
+                                              {matchInfo && matchInfo.reasons.length > 0 && (
+                                                <div className="text-[11px] font-normal text-slate-500 mt-0.5 pl-5">
+                                                  {matchInfo.reasons.join(' · ')}
+                                                </div>
+                                              )}
+                                            </td>
+                                            <td className="py-2 px-3 font-mono text-xs text-slate-600 max-w-[180px] truncate">
+                                              {file.folder}
+                                            </td>
+                                            <td className="py-2 px-3 text-right font-mono tabular-nums text-xs text-slate-600">
+                                              {formatBytes(file.sizeBytes)}
+                                            </td>
+                                            <td className="py-2 px-3.5 text-right font-mono tabular-nums text-xs text-slate-500 hidden sm:table-cell">
+                                              {formatIsoDate(file.modifiedAt)}
+                                            </td>
+                                          </tr>
+                                        );
+                                      })}
                                     </tbody>
                                   </table>
                                 </div>
@@ -333,17 +359,43 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                               <div className="bg-amber-50/80 border border-amber-300 rounded-2xl p-4 space-y-3">
                                 <div className="flex items-start gap-2.5">
                                   <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-                                  <div className="space-y-1 text-xs sm:text-sm text-slate-800">
+                                  <div className="space-y-1 text-xs sm:text-sm text-slate-800 flex-1 min-w-0">
                                     <div className="font-semibold text-slate-900">
                                       Confirmation requise avant action de Kura
                                     </div>
-                                    <div className="font-mono text-xs text-slate-600">
-                                      {pendingConfirmation.sourceFolder}/
-                                      {pendingConfirmation.fileName} →{' '}
-                                      {pendingConfirmation.targetFolder}
+                                    <div className="text-xs text-slate-700">
+                                      {pendingConfirmation.reason}
                                     </div>
+
+                                    {pendingConfirmation.organizeMoves &&
+                                    pendingConfirmation.organizeMoves.length > 0 ? (
+                                      <div className="mt-2 bg-white/80 border border-amber-200 rounded-xl p-2.5 space-y-1.5 max-h-44 overflow-y-auto">
+                                        {pendingConfirmation.organizeMoves.map((mv) => (
+                                          <div
+                                            key={mv.fileId}
+                                            className="flex flex-wrap items-center gap-1.5 text-xs font-mono text-slate-700"
+                                          >
+                                            <span className="font-semibold text-slate-900">
+                                              {mv.fileName}
+                                            </span>
+                                            <span className="text-slate-500">
+                                              ({mv.fromFolder})
+                                            </span>
+                                            <ArrowRight className="w-3 h-3 text-slate-400" />
+                                            <span className="text-blue-700">{mv.toFolder}</span>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    ) : (
+                                      <div className="font-mono text-xs text-slate-600">
+                                        {pendingConfirmation.actionType === 'rename'
+                                          ? `${pendingConfirmation.sourceFolder}/${pendingConfirmation.fileName} → ${pendingConfirmation.newName}`
+                                          : `${pendingConfirmation.sourceFolder}/${pendingConfirmation.fileName} → ${pendingConfirmation.targetFolder}`}
+                                      </div>
+                                    )}
                                   </div>
                                 </div>
+
                                 <div className="flex flex-wrap items-center gap-2.5">
                                   <button
                                     type="button"
@@ -364,7 +416,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                                 </div>
                               </div>
                             )}
-                        </>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -416,7 +468,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
             </button>
           </div>
           <p className="text-center text-[11px] text-slate-500">
-            Kaji coordonne Kura localement · Utilisez l’icône dossier pour autoriser un dossier de votre ordinateur
+            Kaji coordonne Kura localement · Recherche avancée par noms, fautes de frappe et équivalents activée
           </p>
         </form>
       </div>

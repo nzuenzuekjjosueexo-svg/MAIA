@@ -365,6 +365,106 @@ export function App() {
     sessionId: string,
   ) => {
     const timestamp = new Date().toISOString();
+
+    if (confirmation.actionType === 'rename' && confirmation.newName) {
+      const nextName = confirmation.newName;
+      const dotIdx = nextName.lastIndexOf('.');
+      const nextExt = dotIdx > 0 ? nextName.slice(dotIdx + 1).toLowerCase() : '';
+      setFiles((prev) =>
+        prev.map((f) =>
+          f.id === confirmation.fileId
+            ? {
+                ...f,
+                previousName: f.name,
+                name: nextName,
+                extension: nextExt || f.extension,
+                modifiedAt: timestamp,
+              }
+            : f,
+        ),
+      );
+
+      setAuditLog((prev) => [
+        {
+          id: `audit-${Math.random().toString(36).slice(2, 8)}`,
+          timestamp,
+          component: 'Kura',
+          operation: 'Renommage réversible',
+          resource: `${confirmation.sourceFolder}/${confirmation.fileName}`,
+          outcome: 'Succès',
+          confirmationRequired: confirmedByUser,
+          confirmedByUser,
+          detail: `Renommé en « ${nextName} ».`,
+        },
+        ...prev,
+      ]);
+
+      updateSessionMessages(sessionId, (prev) => [
+        ...prev,
+        {
+          id: `msg-${Math.random().toString(36).slice(2, 8)}`,
+          role: 'kaji',
+          timestamp,
+          text: `Confirmation transmise à Kura. « ${confirmation.fileName} » a été renommé en « ${nextName} ».`,
+        },
+      ]);
+      return;
+    }
+
+    if (
+      confirmation.actionType === 'organize' &&
+      confirmation.organizeMoves &&
+      confirmation.organizeMoves.length > 0
+    ) {
+      const moves = confirmation.organizeMoves;
+      const moveMap = new Map(moves.map((m) => [m.fileId, m]));
+      const newFolders = Array.from(new Set(moves.map((m) => m.toFolder)));
+
+      setCustomFolders((prev) => Array.from(new Set([...prev, ...newFolders])));
+      setPolicy((prev) => ({
+        ...prev,
+        allowedFolders: Array.from(new Set([...prev.allowedFolders, ...newFolders])),
+      }));
+      setFiles((prev) =>
+        prev.map((f) => {
+          const mv = moveMap.get(f.id);
+          if (!mv) return f;
+          return {
+            ...f,
+            originalFolder: f.originalFolder ?? f.folder,
+            folder: mv.toFolder,
+            modifiedAt: timestamp,
+          };
+        }),
+      );
+
+      setAuditLog((prev) => [
+        {
+          id: `audit-${Math.random().toString(36).slice(2, 8)}`,
+          timestamp,
+          component: 'Kura',
+          operation: 'Classement automatique par type',
+          resource: `${moves.length} fichier(s) déplacé(s)`,
+          outcome: 'Succès',
+          confirmationRequired: confirmedByUser,
+          confirmedByUser,
+          detail: `Dossiers cibles : ${newFolders.join(', ')}.`,
+        },
+        ...prev,
+      ]);
+
+      updateSessionMessages(sessionId, (prev) => [
+        ...prev,
+        {
+          id: `msg-${Math.random().toString(36).slice(2, 8)}`,
+          role: 'kaji',
+          timestamp,
+          text: `Kura a exécuté le classement confirmé : ${moves.length} fichier(s) ont été organisés dans ${newFolders.join(', ')}.`,
+        },
+      ]);
+      return;
+    }
+
     setFiles((prev) =>
       prev.map((f) => {
         if (f.id !== confirmation.fileId) return f;
@@ -496,7 +596,9 @@ export function App() {
         const needsConfirm =
           result.pendingConfirmation.actionType === 'quarantine'
             ? policy.requireConfirmationForQuarantine
-            : policy.requireConfirmationForRestore;
+            : result.pendingConfirmation.actionType === 'restore'
+              ? policy.requireConfirmationForRestore
+              : true;
 
         if (needsConfirm) {
           setPendingConfirmation(result.pendingConfirmation);
@@ -661,6 +763,16 @@ export function App() {
   const handleRequestRestoreFromModal = (file: VirtualFile) => {
     setSettingsOpen(false);
     handleSendMessage(`Restaurer ${file.name}`);
+  };
+
+  const handleRequestRenameFromModal = (file: VirtualFile, newName: string) => {
+    setSettingsOpen(false);
+    handleSendMessage(`Renommer ${file.name} en ${newName}`);
+  };
+
+  const handleRequestOrganizeFromModal = () => {
+    setSettingsOpen(false);
+    handleSendMessage('Organiser les fichiers par type');
   };
 
   const webkitDirProps = {
@@ -832,6 +944,8 @@ export function App() {
         onSelectFile={(file) => setSelectedFileId(file?.id ?? null)}
         onRequestQuarantine={handleRequestQuarantineFromModal}
         onRequestRestore={handleRequestRestoreFromModal}
+        onRequestRename={handleRequestRenameFromModal}
+        onRequestOrganize={handleRequestOrganizeFromModal}
         onPickLocalFolder={handlePickLocalFolder}
         onAddCustomFolder={handleAddCustomFolder}
         onToggleSkill={handleToggleSkill}

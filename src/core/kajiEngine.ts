@@ -3,11 +3,13 @@ import {
   AuditEntry,
   DuplicateGroup,
   KajiExecutionResult,
+  OrganizeMoveItem,
   RouteTraceStep,
   SecurityPolicy,
   SkillContract,
   VirtualFile,
 } from '../types/maia';
+import { normalizeText, runAdvancedSearch } from './advancedSearch';
 
 interface RunKajiInput {
   query: string;
@@ -47,13 +49,39 @@ function filterAllowedFiles(files: VirtualFile[], policy: SecurityPolicy): Virtu
   return files.filter((f) => isFolderAllowedByPolicy(f.folder, policy.allowedFolders));
 }
 
+function targetFolderForExtension(ext: string): string {
+  const e = ext.toLowerCase();
+  if (e === 'pdf') return '/Documents/PDF';
+  if (e === 'md' || e === 'txt' || e === 'doc' || e === 'docx') return '/Documents/Notes';
+  if (['py', 'ts', 'tsx', 'js', 'jsx', 'sh', 'bat', 'json'].includes(e)) return '/Projets/Scripts';
+  if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'].includes(e)) return '/Documents/Images';
+  return '/Documents/Divers';
+}
+
+export function buildOrganizeSimulation(files: VirtualFile[]): OrganizeMoveItem[] {
+  const moves: OrganizeMoveItem[] = [];
+  for (const file of files) {
+    if (file.quarantined || file.source === 'local') continue;
+    const dest = targetFolderForExtension(file.extension);
+    if (file.folder !== dest && !file.name.startsWith('CLAUDE') && !file.name.startsWith('Message_Claude')) {
+      moves.push({
+        fileId: file.id,
+        fileName: file.name,
+        fromFolder: file.folder,
+        toFolder: dest,
+      });
+    }
+  }
+  return moves;
+}
+
 export function buildProgressSteps(query: string): string[] {
-  const n = query.trim().toLowerCase();
+  const n = normalizeText(query).trim();
 
   if (
     n.includes('ajouter un dossier') ||
     n.includes('choisir un dossier') ||
-    n.includes('sélectionner un dossier') ||
+    n.includes('selectionner un dossier') ||
     n.includes('ouvrir un dossier') ||
     n.includes('mon ordi') ||
     n.includes('dossier local')
@@ -61,6 +89,24 @@ export function buildProgressSteps(query: string): string[] {
     return [
       'Kaji analyse votre demande…',
       'Kaji prépare l’autorisation d’accès pour Kura…',
+    ];
+  }
+
+  if (n.includes('renommer') || n.includes('renomme')) {
+    return [
+      'Kaji analyse la demande de renommage…',
+      'Kaji parle à Kura pour vérifier le fichier et éviter tout conflit…',
+      'Kura simule le renommage et prépare la demande de confirmation…',
+      'Kaji reçoit la simulation de Kura…',
+    ];
+  }
+
+  if (n.includes('organiser') || n.includes('ranger') || n.includes('simuler')) {
+    return [
+      'Kaji analyse l’intention d’organisation…',
+      'Kaji parle à Kura pour analyser les types de fichiers…',
+      'Kura prépare un plan de classement réversible (simulation)…',
+      'Kaji reçoit la proposition de Kura…',
     ];
   }
 
@@ -117,7 +163,7 @@ export function buildProgressSteps(query: string): string[] {
   return [
     'Kaji analyse votre demande…',
     'Kaji parle à Kura…',
-    'Kura recherche les fichiers correspondants dans les dossiers autorisés…',
+    'Kura recherche les noms, variantes orthographiques et équivalents…',
     'Kaji reçoit les résultats de Kura…',
   ];
 }
@@ -146,12 +192,12 @@ export function runKajiRequest({
   skills,
   policy,
 }: RunKajiInput): RunKajiOutput {
-  const normalized = query.trim().toLowerCase();
+  const normalized = normalizeText(query).trim();
   const timestamp = nowIso();
   const allowedFiles = filterAllowedFiles(files, policy);
   const trace: RouteTraceStep[] = [
     { actor: 'Utilisateur', action: `Demande envoyée à Kaji : « ${query.trim()} »`, status: 'ok' },
-    { actor: 'Kaji', action: 'Analyse d’intention par règles explicites', status: 'ok' },
+    { actor: 'Kaji', action: 'Analyse d’intention par règles déterministes', status: 'ok' },
   ];
   const audits: AuditEntry[] = [];
 
@@ -162,7 +208,7 @@ export function runKajiRequest({
         timestamp,
         query,
         intent: 'Requête vide',
-        summary: 'Écrivez-moi une demande en français (par exemple « Rechercher les fichiers PDF » ou « Détecter les doublons »).',
+        summary: 'Écrivez-moi une demande en français (par exemple « Rechercher les documents ou factures » ou « Organiser les fichiers par type »).',
         trace,
         matchedFiles: [],
         duplicateGroups: [],
@@ -175,7 +221,7 @@ export function runKajiRequest({
   if (
     normalized.includes('ajouter un dossier') ||
     normalized.includes('choisir un dossier') ||
-    normalized.includes('sélectionner un dossier') ||
+    normalized.includes('selectionner un dossier') ||
     normalized.includes('ouvrir un dossier') ||
     normalized.includes('dossier sur mon ordi') ||
     normalized.includes('mon ordinateur')
@@ -202,6 +248,214 @@ export function runKajiRequest({
     };
   }
 
+  // Renommage réversible avec simulation et vérification de collision
+  if (normalized.includes('renommer') || normalized.includes('renomme')) {
+    const renameMatch = query.match(/renomm(?:er|e)\s+([^\s]+)\s+(?:en|vers|->)\s+([^\s]+)/i);
+    if (!renameMatch) {
+      trace.push({
+        actor: 'Kura',
+        action: 'Format attendu : « Renommer <ancien_nom> en <nouveau_nom> »',
+        status: 'blocked',
+      });
+      return {
+        result: {
+          id: uid('exec'),
+          timestamp,
+          query,
+          intent: 'Renommage réversible',
+          summary:
+            'Indiquez le nom exact du fichier et son nouveau nom, par exemple : « Renommer rapport_brouillon.txt en rapport_archive.txt ».',
+          trace,
+          matchedFiles: allowedFiles.filter((f) => !f.quarantined).slice(0, 5),
+          duplicateGroups: [],
+        },
+        newAuditEntries: [],
+      };
+    }
+
+    const oldNameRaw = renameMatch[1].trim();
+    const newNameRaw = renameMatch[2].trim().replace(/[\\/:*?"<>|]/g, '_');
+
+    const candidate = allowedFiles.find(
+      (f) => !f.quarantined && normalizeText(f.name) === normalizeText(oldNameRaw),
+    );
+
+    if (!candidate) {
+      trace.push({
+        actor: 'Kura',
+        action: `Fichier « ${oldNameRaw} » introuvable dans les dossiers autorisés`,
+        status: 'blocked',
+      });
+      return {
+        result: {
+          id: uid('exec'),
+          timestamp,
+          query,
+          intent: 'Renommage réversible',
+          summary: `Kura n’a pas trouvé « ${oldNameRaw} » dans les dossiers autorisés actifs.`,
+          trace,
+          matchedFiles: [],
+          duplicateGroups: [],
+        },
+        newAuditEntries: [],
+      };
+    }
+
+    const collision = files.find(
+      (f) =>
+        f.folder === candidate.folder &&
+        normalizeText(f.name) === normalizeText(newNameRaw) &&
+        f.id !== candidate.id,
+    );
+
+    if (collision) {
+      trace.push({
+        actor: 'Kura',
+        action: `Collision détectée : « ${newNameRaw} » existe déjà dans ${candidate.folder}`,
+        status: 'blocked',
+      });
+      return {
+        result: {
+          id: uid('exec'),
+          timestamp,
+          query,
+          intent: 'Renommage bloqué (collision)',
+          summary: `Simulation interrompue par Kura : un fichier nommé « ${newNameRaw} » existe déjà dans ${candidate.folder}. Choisissez un autre nom pour éviter tout écrasement.`,
+          trace,
+          matchedFiles: [candidate, collision],
+          duplicateGroups: [],
+          blockedReason: 'Collision de nom',
+        },
+        newAuditEntries: [],
+      };
+    }
+
+    trace.push({
+      actor: 'Kaji → Kura',
+      action: `Simulation validée : ${candidate.name} → ${newNameRaw} (aucune collision)`,
+      status: 'ok',
+    });
+    trace.push({
+      actor: 'Permissions',
+      action: 'Confirmation utilisateur requise avant renommage (Section 8.4)',
+      status: 'pending',
+    });
+
+    audits.push({
+      id: uid('audit'),
+      timestamp,
+      component: 'Kura',
+      operation: 'Simulation de renommage',
+      resource: `${candidate.folder}/${candidate.name}`,
+      outcome: 'En attente',
+      confirmationRequired: true,
+      detail: `Renommage proposé vers « ${newNameRaw} ».`,
+    });
+
+    return {
+      result: {
+        id: uid('exec'),
+        timestamp,
+        query,
+        intent: 'Renommage réversible (simulation)',
+        summary: `Kura a vérifié qu’il n’y a aucune collision dans ${candidate.folder}. Confirmez-vous le renommage de « ${candidate.name} » en « ${newNameRaw} » ?`,
+        trace,
+        matchedFiles: [candidate],
+        duplicateGroups: [],
+        pendingConfirmation: {
+          id: uid('conf'),
+          actionType: 'rename',
+          fileId: candidate.id,
+          fileName: candidate.name,
+          newName: newNameRaw,
+          sourceFolder: candidate.folder,
+          targetFolder: candidate.folder,
+          reason: `Renommage réversible simulé : ${candidate.name} → ${newNameRaw}`,
+          agentId: 'agent.kura',
+          skillId: 'skill.kura.sort',
+        },
+      },
+      newAuditEntries: audits,
+    };
+  }
+
+  // Organisation automatique par type (avec simulation préalable / dry-run)
+  if (
+    normalized.includes('organiser') ||
+    normalized.includes('ranger') ||
+    normalized.includes('simuler')
+  ) {
+    const moves = buildOrganizeSimulation(allowedFiles);
+    if (moves.length === 0) {
+      trace.push({
+        actor: 'Kura',
+        action: 'Aucun fichier du bac à sable à réorganiser actuellement',
+        status: 'ok',
+      });
+      return {
+        result: {
+          id: uid('exec'),
+          timestamp,
+          query,
+          intent: 'Simulation d’organisation',
+          summary:
+            'Kura a inspecté les fichiers du bac à sable : ils sont déjà rangés dans leurs dossiers cibles (les fichiers système CLAUDE.md et Message_Claude.txt restent à leur emplacement d’origine).',
+          trace,
+          matchedFiles: [],
+          duplicateGroups: [],
+        },
+        newAuditEntries: [],
+      };
+    }
+
+    trace.push({
+      actor: 'Kaji → Kura',
+      action: `Plan d’organisation simulé pour ${moves.length} fichier(s)`,
+      status: 'ok',
+    });
+    trace.push({
+      actor: 'Permissions',
+      action: 'Validation utilisateur requise avant déplacement groupé',
+      status: 'pending',
+    });
+
+    audits.push({
+      id: uid('audit'),
+      timestamp,
+      component: 'Kura',
+      operation: 'Simulation de classement par type',
+      resource: `${moves.length} fichier(s) ciblé(s)`,
+      outcome: 'En attente',
+      confirmationRequired: true,
+      detail: 'Plan de classement généré, en attente de confirmation.',
+    });
+
+    return {
+      result: {
+        id: uid('exec'),
+        timestamp,
+        query,
+        intent: 'Organisation par type (simulation)',
+        summary: `Kura a simulé le rangement de ${moves.length} fichier(s) par catégorie (PDF, Notes, Scripts). Aucun fichier n’a encore été déplacé : vérifiez le plan ci-dessous puis confirmez si cela vous convient.`,
+        trace,
+        matchedFiles: allowedFiles.filter((f) => moves.some((m) => m.fileId === f.id)),
+        duplicateGroups: [],
+        pendingConfirmation: {
+          id: uid('conf'),
+          actionType: 'organize',
+          fileName: `${moves.length} fichier(s)`,
+          sourceFolder: 'Dossiers autorisés',
+          targetFolder: '/Documents/PDF · /Documents/Notes · /Projets/Scripts',
+          organizeMoves: moves,
+          reason: `Classement réversible de ${moves.length} fichier(s) par catégorie.`,
+          agentId: 'agent.kura',
+          skillId: 'skill.kura.sort',
+        },
+      },
+      newAuditEntries: audits,
+    };
+  }
+
   // 0. Conversation directe / aide / état des agents
   if (
     normalized.includes('bonjour') ||
@@ -223,7 +477,7 @@ export function runKajiRequest({
         timestamp,
         query,
         intent: 'Accueil & capacités',
-        summary: `Bonjour ! Je suis Kaji, le superviseur central de MAIA. Je coordonne actuellement l’Agent Kura pour la gestion sécurisée de vos fichiers (recherche, tri, détection de doublons et quarantaine réversible). Vous pouvez aussi autoriser un dossier réel de votre ordinateur depuis Paramètres → Fichiers (Kura) ou Registre & Permissions.`,
+        summary: `Bonjour ! Je suis Kaji, le superviseur central de MAIA. Je coordonne l’Agent Kura pour la recherche avancée de fichiers (noms, fautes de frappe et équivalents sémantiques), le tri, la détection de doublons, le renommage réversible, la simulation d’organisation par type et la mise en quarantaine avec confirmation.`,
         trace,
         matchedFiles: [],
         duplicateGroups: [],
@@ -271,7 +525,7 @@ export function runKajiRequest({
     const isRestore = normalized.includes('restaurer') || normalized.includes('sortir');
     if (isRestore) {
       const target = files.find(
-        (f) => f.quarantined && normalized.includes(f.name.toLowerCase()),
+        (f) => f.quarantined && normalized.includes(normalizeText(f.name)),
       );
       if (!target) {
         trace.push({
@@ -401,7 +655,7 @@ export function runKajiRequest({
     }
 
     const candidate = allowedFiles.find(
-      (f) => !f.quarantined && normalized.includes(f.name.toLowerCase()),
+      (f) => !f.quarantined && normalized.includes(normalizeText(f.name)),
     );
 
     if (!candidate) {
@@ -533,7 +787,7 @@ export function runKajiRequest({
         intent: 'Détection de doublons',
         summary:
           groups.length > 0
-            ? `Kura vient de me transmettre son analyse : ${groups.length} groupe(s) de doublons ont été repérés (${matched.length} fichiers au total). Conformément aux règles MAIA, aucun fichier n’a été modifié automatiquement ; vous pouvez demander à en isoler un en quarantaine si vous le souhaitez.`
+            ? `Kura vient de me transmettre son analyse : ${groups.length} groupe(s) de doublons ont été repérés (${matched.length} fichiers au total). Aucun fichier n’a été modifié automatiquement.`
             : 'Kura a terminé la vérification et n’a trouvé aucun doublon dans les dossiers autorisés.',
         trace,
         matchedFiles: matched,
@@ -544,7 +798,7 @@ export function runKajiRequest({
   }
 
   // 3. Tri par date / nom / taille
-  if (normalized.includes('tri') || normalized.includes('classer') || normalized.includes('date')) {
+  if (normalized.includes('tri') || normalized.includes('date')) {
     if (!isSkillEnabled(skills, 'skill.kura.sort')) {
       trace.push({
         actor: 'Skills',
@@ -608,7 +862,7 @@ export function runKajiRequest({
     };
   }
 
-  // 4. Recherche par extension ou mot-clé
+  // 4. Recherche avancée (noms, tolérance fautes de frappe, accents et équivalents sémantiques)
   if (!isSkillEnabled(skills, 'skill.kura.search')) {
     trace.push({
       actor: 'Skills',
@@ -620,7 +874,7 @@ export function runKajiRequest({
         id: uid('exec'),
         timestamp,
         query,
-        intent: 'Recherche documentaire',
+        intent: 'Recherche avancée',
         summary: 'Action bloquée : le Skill « Recherche documentaire ciblée » est désactivé dans les Paramètres.',
         trace,
         matchedFiles: [],
@@ -631,50 +885,7 @@ export function runKajiRequest({
     };
   }
 
-  const extMatch = normalized.match(/\b(pdf|md|txt|py|json|csv|docx?|xlsx?|png|jpe?g)\b/);
-  const stopWords = new Set([
-    'rechercher',
-    'recherche',
-    'cherche',
-    'trouver',
-    'trouve',
-    'afficher',
-    'affiche',
-    'montre',
-    'lister',
-    'liste',
-    'les',
-    'des',
-    'mes',
-    'fichiers',
-    'fichier',
-    'documents',
-    'document',
-    'par',
-    'dans',
-    'tous',
-    'tout',
-    'avec',
-    'sur',
-    'kaji',
-    'kura',
-  ]);
-  const tokens = normalized
-    .split(/[^a-z0-9_.-]+/)
-    .filter((t) => t.length >= 2 && !stopWords.has(t));
-
-  const matched = allowedFiles.filter((file) => {
-    if (extMatch && file.extension.toLowerCase() === extMatch[1]) {
-      return true;
-    }
-    if (tokens.length === 0) return true;
-    return tokens.some(
-      (tok) =>
-        file.name.toLowerCase().includes(tok) ||
-        file.folder.toLowerCase().includes(tok) ||
-        file.content.toLowerCase().includes(tok),
-    );
-  });
+  const adv = runAdvancedSearch(query, allowedFiles);
 
   trace.push({
     actor: 'Permissions',
@@ -683,7 +894,10 @@ export function runKajiRequest({
   });
   trace.push({
     actor: 'Kaji → Kura',
-    action: `Kura a recherché les fichiers correspondants (${matched.length} résultat(s))`,
+    action:
+      adv.expandedLabels.length > 0
+        ? `Kura a recherché noms proches + équivalents (${adv.expandedLabels.join(', ')}) → ${adv.files.length} résultat(s)`
+        : `Kura a exécuté la recherche avancée → ${adv.files.length} résultat(s)`,
     status: 'ok',
   });
 
@@ -691,25 +905,31 @@ export function runKajiRequest({
     id: uid('audit'),
     timestamp,
     component: 'Kura',
-    operation: 'Recherche documentaire',
+    operation: 'Recherche avancée (noms & équivalents)',
     resource: query.trim(),
     outcome: 'Succès',
     confirmationRequired: false,
-    detail: `${matched.length} fichier(s) retourné(s) dans le périmètre autorisé.`,
+    detail: `${adv.files.length} fichier(s) retourné(s)${adv.expandedLabels.length > 0 ? ` · équivalents : ${adv.expandedLabels.join(', ')}` : ''}.`,
   });
+
+  const equivalentSuffix =
+    adv.expandedLabels.length > 0
+      ? ` (en incluant les équivalents : ${adv.expandedLabels.join(', ')})`
+      : '';
 
   return {
     result: {
       id: uid('exec'),
       timestamp,
       query,
-      intent: extMatch ? `Recherche par extension (.${extMatch[1]})` : 'Recherche documentaire',
+      intent: 'Recherche avancée (noms & équivalents)',
       summary:
-        matched.length > 0
-          ? `Kura a parcouru les dossiers autorisés et m’a transmis ${matched.length} fichier(s) correspondant à votre demande :`
-          : 'Kura a vérifié les dossiers autorisés, mais aucun fichier ne correspond à votre recherche.',
+        adv.files.length > 0
+          ? `Kura a trouvé ${adv.files.length} fichier(s) pertinents${equivalentSuffix} :`
+          : `Kura a vérifié les noms, variantes orthographiques et équivalents${equivalentSuffix}, mais aucun fichier autorisé ne correspond.`,
       trace,
-      matchedFiles: matched,
+      matchedFiles: adv.files,
+      searchMatches: adv.matches,
       duplicateGroups: [],
     },
     newAuditEntries: audits,
