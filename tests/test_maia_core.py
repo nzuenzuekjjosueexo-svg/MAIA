@@ -173,6 +173,43 @@ class TestMaiaCore(unittest.TestCase):
         reloaded = OperationJournal(storage_path=self.journal_path)
         self.assertGreaterEqual(len(reloaded.records), 1)
 
+    def test_desktop_controller_window_and_dock_modes(self) -> None:
+        from maia_desktop import DesktopController
+
+        ctrl = DesktopController(initial_root=self.root)
+        self.assertEqual(ctrl.mode, "window")
+        self.assertEqual(ctrl.toggle_mode(), "dock")
+        self.assertEqual(
+            ctrl.dock_geometry(1920, 1080, item_count=0, has_reply=False),
+            "680x104+620+172",
+        )
+        self.assertEqual(
+            ctrl.dock_geometry(1920, 1080, item_count=4, has_reply=True),
+            "680x428+620+172",
+        )
+
+        # Suggestions style Ueli à vide, sur faute de frappe et sur commande
+        empty_suggestions = ctrl.live_suggest("")
+        self.assertGreaterEqual(len(empty_suggestions), 4)
+
+        typo_suggestions = ctrl.live_suggest("fature")
+        self.assertTrue(
+            any(s.kind == "file" and "facture_materiel_2026.pdf" in s.title for s in typo_suggestions)
+        )
+
+        cmd_suggestions = ctrl.live_suggest("doublon")
+        self.assertTrue(
+            any(s.kind == "command" and "doublon" in s.title.lower() for s in cmd_suggestions)
+        )
+
+        res = ctrl.submit("Renommer rapport_brouillon.txt en rapport_dock.txt")
+        self.assertEqual(res.status, ExecutionStatus.PENDING_CONFIRMATION)
+        confirmed = ctrl.confirm_pending()
+        self.assertIsNotNone(confirmed)
+        assert confirmed is not None
+        self.assertEqual(confirmed.status, ExecutionStatus.SUCCESS)
+        self.assertTrue((self.root / "rapport_dock.txt").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

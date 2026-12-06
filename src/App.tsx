@@ -4,6 +4,7 @@ import {
   FolderPlus,
   Menu,
   MessageSquare,
+  PanelBottom,
   Plus,
   Settings,
   X,
@@ -32,6 +33,7 @@ import {
   VirtualFile,
 } from './types/maia';
 import { ChatWorkspace } from './components/ChatWorkspace';
+import { DockModeView } from './components/DockModeView';
 import { SettingsModal } from './components/SettingsModal';
 
 const STORAGE_KEY = 'maia_sandbox_v2';
@@ -134,6 +136,7 @@ export function App() {
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('files');
+  const [viewMode, setViewMode] = useState<'window' | 'dock'>('window');
   const [selectedFileId, setSelectedFileId] = useState<string | null>(
     initial.files[0]?.id ?? null,
   );
@@ -791,132 +794,10 @@ export function App() {
         {...webkitDirProps}
       />
 
-      {sidebarOpen && (
-        <div
-          aria-hidden="true"
-          onClick={() => setSidebarOpen(false)}
-          className="fixed inset-0 z-30 bg-slate-900/30 lg:hidden"
-        />
-      )}
-
-      <aside
-        className={`fixed lg:static inset-y-0 left-0 z-40 w-72 bg-[#f0f4f9] border-r border-slate-200/80 flex flex-col transition-transform duration-200 ease-out ${
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:hidden'
-        }`}
-      >
-        <div className="h-14 px-4 flex items-center justify-between shrink-0">
-          <button
-            type="button"
-            onClick={() => setSidebarOpen(false)}
-            aria-label="Fermer le panneau latéral"
-            className="p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 rounded-full transition-colors cursor-pointer lg:hidden"
-          >
-            <X className="w-5 h-5" />
-          </button>
-          <span className="font-display text-sm font-semibold text-slate-700 lg:px-2">
-            Espace MAIA
-          </span>
-          <div className="w-9 lg:hidden" />
-        </div>
-
-        <div className="px-3 pb-3 space-y-2 shrink-0">
-          <button
-            type="button"
-            onClick={handleNewChat}
-            className="w-full inline-flex items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-slate-800 bg-[#dde3ea] hover:bg-[#d2d9e2] rounded-full transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <Plus className="w-4 h-4 shrink-0" />
-            <span>Nouvelle discussion</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handlePickLocalFolder}
-            className="w-full inline-flex items-center gap-2.5 px-4 py-2 text-xs font-medium text-slate-700 bg-white hover:bg-slate-100 border border-slate-200/80 rounded-full transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <FolderPlus className="w-4 h-4 shrink-0 text-blue-600" />
-            <span>Ajouter un dossier PC</span>
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1">
-          <div className="px-3 py-1.5 text-xs font-medium text-slate-500">
-            Discussions
-          </div>
-          {sessions.map((s) => {
-            const active = s.id === activeSession.id;
-            return (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => handleSelectSession(s.id)}
-                className={`w-full flex items-center gap-2.5 px-3 py-2 text-sm rounded-full transition-colors text-left cursor-pointer ${
-                  active
-                    ? 'bg-[#d3e3fd] text-slate-900 font-medium'
-                    : 'text-slate-700 hover:bg-slate-200/60'
-                }`}
-              >
-                <MessageSquare className="w-4 h-4 shrink-0 text-slate-600" />
-                <span className="truncate">{s.title}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="p-3 border-t border-slate-200/80 space-y-1 shrink-0">
-          <button
-            type="button"
-            onClick={() => openSettings('files')}
-            className="w-full flex items-center gap-2.5 px-3 py-2.5 text-sm text-slate-700 hover:bg-slate-200/60 rounded-full transition-colors cursor-pointer text-left"
-          >
-            <FolderKanban className="w-4 h-4 shrink-0" />
-            <span className="truncate">Fichiers Kura ({files.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => openSettings('registry')}
-            className="w-full flex items-center gap-2.5 px-3 py-2.5 text-sm text-slate-700 hover:bg-slate-200/60 rounded-full transition-colors cursor-pointer text-left"
-          >
-            <Settings className="w-4 h-4 shrink-0" />
-            <span className="truncate">Paramètres & Outils</span>
-          </button>
-        </div>
-      </aside>
-
-      <div className="flex-1 min-w-0 flex flex-col h-full">
-        <header className="h-14 px-3 sm:px-5 bg-white border-b border-slate-100 flex items-center justify-between gap-4 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              onClick={() => setSidebarOpen((v) => !v)}
-              aria-label="Afficher ou masquer le menu"
-              className="p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-full transition-colors cursor-pointer shrink-0"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-            <span className="font-display text-lg font-semibold tracking-tight text-slate-900 whitespace-nowrap">
-              MAIA
-            </span>
-            <span className="hidden sm:inline text-xs text-slate-400" aria-hidden="true">
-              ·
-            </span>
-            <span className="hidden sm:inline text-xs text-slate-500 whitespace-nowrap truncate">
-              Superviseur Kaji
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => openSettings('files')}
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 text-xs sm:text-sm font-medium text-slate-700 bg-[#f0f4f9] hover:bg-[#e3e9f1] rounded-full transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Settings className="w-4 h-4" />
-            <span>Paramètres</span>
-          </button>
-        </header>
-
-        <ChatWorkspace
+      {viewMode === 'dock' ? (
+        <DockModeView
           messages={activeSession.messages}
+          files={files}
           isBusy={isBusy}
           isImportingFolder={isImportingFolder}
           pendingConfirmation={pendingConfirmation}
@@ -925,8 +806,159 @@ export function App() {
           onCancelAction={handleCancelAction}
           onOpenFileInSettings={handleOpenFileInSettings}
           onPickLocalFolder={handlePickLocalFolder}
+          onOpenSettings={() => openSettings('files')}
+          onSwitchToWindow={() => setViewMode('window')}
         />
-      </div>
+      ) : (
+        <>
+          {sidebarOpen && (
+            <div
+              aria-hidden="true"
+              onClick={() => setSidebarOpen(false)}
+              className="fixed inset-0 z-30 bg-slate-900/30 lg:hidden"
+            />
+          )}
+
+          <aside
+            className={`fixed lg:static inset-y-0 left-0 z-40 w-72 bg-[#f0f4f9] border-r border-slate-200/80 flex flex-col transition-transform duration-200 ease-out ${
+              sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:hidden'
+            }`}
+          >
+            <div className="h-14 px-4 flex items-center justify-between shrink-0">
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(false)}
+                aria-label="Fermer le panneau latéral"
+                className="p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 rounded-full transition-colors cursor-pointer lg:hidden"
+              >
+                <X className="w-5 h-5" />
+              </button>
+              <span className="font-display text-sm font-semibold text-slate-700 lg:px-2">
+                Espace MAIA
+              </span>
+              <div className="w-9 lg:hidden" />
+            </div>
+
+            <div className="px-3 pb-3 space-y-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleNewChat}
+                className="w-full inline-flex items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-slate-800 bg-[#dde3ea] hover:bg-[#d2d9e2] rounded-full transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span>Nouvelle discussion</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handlePickLocalFolder}
+                className="w-full inline-flex items-center gap-2.5 px-4 py-2 text-xs font-medium text-slate-700 bg-white hover:bg-slate-100 border border-slate-200/80 rounded-full transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <FolderPlus className="w-4 h-4 shrink-0 text-blue-600" />
+                <span>Ajouter un dossier PC</span>
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1">
+              <div className="px-3 py-1.5 text-xs font-medium text-slate-500">
+                Discussions
+              </div>
+              {sessions.map((s) => {
+                const active = s.id === activeSession.id;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => handleSelectSession(s.id)}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 text-sm rounded-full transition-colors text-left cursor-pointer ${
+                      active
+                        ? 'bg-[#d3e3fd] text-slate-900 font-medium'
+                        : 'text-slate-700 hover:bg-slate-200/60'
+                    }`}
+                  >
+                    <MessageSquare className="w-4 h-4 shrink-0 text-slate-600" />
+                    <span className="truncate">{s.title}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="p-3 border-t border-slate-200/80 space-y-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => openSettings('files')}
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 text-sm text-slate-700 hover:bg-slate-200/60 rounded-full transition-colors cursor-pointer text-left"
+              >
+                <FolderKanban className="w-4 h-4 shrink-0" />
+                <span className="truncate">Fichiers Kura ({files.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openSettings('registry')}
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 text-sm text-slate-700 hover:bg-slate-200/60 rounded-full transition-colors cursor-pointer text-left"
+              >
+                <Settings className="w-4 h-4 shrink-0" />
+                <span className="truncate">Paramètres & Outils</span>
+              </button>
+            </div>
+          </aside>
+
+          <div className="flex-1 min-w-0 flex flex-col h-full">
+            <header className="h-14 px-3 sm:px-5 bg-white border-b border-slate-100 flex items-center justify-between gap-4 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setSidebarOpen((v) => !v)}
+                  aria-label="Afficher ou masquer le menu"
+                  className="p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-full transition-colors cursor-pointer shrink-0"
+                >
+                  <Menu className="w-5 h-5" />
+                </button>
+                <span className="font-display text-lg font-semibold tracking-tight text-slate-900 whitespace-nowrap">
+                  MAIA
+                </span>
+                <span className="hidden sm:inline text-xs text-slate-400" aria-hidden="true">
+                  ·
+                </span>
+                <span className="hidden sm:inline text-xs text-slate-500 whitespace-nowrap truncate">
+                  Superviseur Kaji
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('dock')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs sm:text-sm font-medium text-slate-700 bg-[#f0f4f9] hover:bg-[#e3e9f1] rounded-full transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <PanelBottom className="w-4 h-4" />
+                  <span>Mode Dock</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openSettings('files')}
+                  className="inline-flex items-center gap-2 px-3.5 py-1.5 text-xs sm:text-sm font-medium text-slate-700 bg-[#f0f4f9] hover:bg-[#e3e9f1] rounded-full transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Settings className="w-4 h-4" />
+                  <span className="hidden sm:inline">Paramètres</span>
+                </button>
+              </div>
+            </header>
+
+            <ChatWorkspace
+              messages={activeSession.messages}
+              isBusy={isBusy}
+              isImportingFolder={isImportingFolder}
+              pendingConfirmation={pendingConfirmation}
+              onSendMessage={handleSendMessage}
+              onConfirmAction={handleConfirmAction}
+              onCancelAction={handleCancelAction}
+              onOpenFileInSettings={handleOpenFileInSettings}
+              onPickLocalFolder={handlePickLocalFolder}
+            />
+          </div>
+        </>
+      )}
 
       <SettingsModal
         isOpen={settingsOpen}
